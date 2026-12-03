@@ -46,7 +46,6 @@ public class AiServiceImpl implements AiService {
     @Value("${bulkfit.ai.groq.apiKey}")
     private String groqApiKey;
 
-    // Ab ye variable Render se teri direct Google (AQ...) wali key uthayega
     @Value("${bulkfit.ai.openrouter.apiKey}")
     private String openRouterApiKey;
 
@@ -57,7 +56,11 @@ public class AiServiceImpl implements AiService {
         }
 
         String base64Image;
-        String mimeType = "image/jpeg";
+        String contentType = image.getContentType();
+        String mimeType = (contentType != null && contentType.startsWith("image/"))
+                ? contentType
+                : "image/jpeg";
+
         try {
             base64Image = Base64.getEncoder().encodeToString(image.getBytes());
         } catch (IOException e) {
@@ -86,8 +89,8 @@ public class AiServiceImpl implements AiService {
                 }
                 """;
 
-        // Gemini Vision API Format
-        Map<String, Object> requestBody = Map.of(
+        // Primary: Google Gemini Vision API Format
+        Map<String, Object> geminiRequestBody = Map.of(
                 "contents", List.of(
                         Map.of("parts", List.of(
                                 Map.of("text", prompt),
@@ -102,7 +105,14 @@ public class AiServiceImpl implements AiService {
                 )
         );
 
-        String rawText = callGoogleGeminiForVision(requestBody);
+        String rawText;
+        try {
+            rawText = callGoogleGeminiForVision(geminiRequestBody);
+        } catch (AiServiceException geminiError) {
+            log.warn("Gemini Vision failed ({}). Switching to Groq Vision fallback...", geminiError.getMessage());
+            rawText = callGroqVisionFallback(prompt, mimeType, base64Image);
+        }
+
         System.out.println("🤖 RAW AI RESPONSE: \n" + rawText);
         JsonNode json = extractJson(rawText);
 
@@ -186,6 +196,24 @@ public class AiServiceImpl implements AiService {
         return parseCoachResponse(rawText, calorieGoal, proteinGoal);
     }
 
+    private String callGroqVisionFallback(String prompt, String mimeType, String base64Image) {
+        String dataUrl = "data:" + mimeType + ";base64," + base64Image;
+
+        Map<String, Object> groqRequestBody = Map.of(
+                "model", "meta-llama/llama-4-scout-17b-16e-instruct",
+                "temperature", 0.2,
+                "max_tokens", 1500,
+                "messages", List.of(
+                        Map.of("role", "user", "content", List.of(
+                                Map.of("type", "text", "text", prompt),
+                                Map.of("type", "image_url", "image_url", Map.of("url", dataUrl))
+                        ))
+                )
+        );
+
+        return callGroqApi(groqRequestBody);
+    }
+
     private String callGroqApi(Map<String, Object> requestBody) {
         try {
             WebClient freshClient = WebClient.builder()
@@ -216,17 +244,20 @@ public class AiServiceImpl implements AiService {
             throw new AiServiceException("Groq Error: " + e.getResponseBodyAsString(), e);
         } catch (Exception e) {
             log.error("Groq API call failed", e);
-            throw new AiServiceException("Failed to reach the AI service for text coaching.", e);
+            throw new AiServiceException("Failed to reach the AI service.", e);
         }
     }
 
     private String callGoogleGeminiForVision(Map<String, Object> requestBody) {
+        if (openRouterApiKey == null || openRouterApiKey.isBlank()) {
+            throw new AiServiceException("Gemini API key is missing.");
+        }
+
         try {
             WebClient freshClient = WebClient.builder()
                     .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(10 * 1024 * 1024))
                     .build();
 
-            // Direct connection to Google's stable Gemini 3.8 Flash Vision Model
             JsonNode response = freshClient.post()
                     .uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=" + openRouterApiKey.trim())
                     .header("Content-Type", "application/json")
@@ -239,7 +270,6 @@ public class AiServiceImpl implements AiService {
                 throw new AiServiceException("AI returned an empty response");
             }
 
-            // Extracting JSON from Google's exact format
             JsonNode textNode = response.path("candidates").path(0).path("content").path("parts").path(0).path("text");
             if (textNode.isMissingNode() || textNode.asText().isBlank()) {
                 throw new AiServiceException("AI did not return a usable result.");

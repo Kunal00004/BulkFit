@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://bulkfit-backend.onrender.com/api";
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://bulkfit.onrender.com/api";
 
 const api = axios.create({
   baseURL: BASE_URL,
@@ -21,7 +21,6 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Global 401 handling -> force logout / redirect to auth
 api.interceptors.response.use(
   (response) => response,
   (error) => {
