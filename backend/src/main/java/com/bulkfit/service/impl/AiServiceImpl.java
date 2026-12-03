@@ -37,8 +37,8 @@ public class AiServiceImpl implements AiService {
 
     private static final Pattern JSON_BLOCK_PATTERN = Pattern.compile("\\{[\\s\\S]*\\}");
     private static final List<String> GEMINI_VISION_MODELS = List.of(
-            "gemini-3.1-flash-lite",
-            "gemini-2.5-flash"
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite"
     );
 
     private final UserService userService;
