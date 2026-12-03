@@ -9,7 +9,7 @@ export function AuthProvider({ children }) {
     return stored ? JSON.parse(stored) : null;
   });
   const [token, setToken] = useState(() => localStorage.getItem("bulkfit_token"));
-  const [isLoading, setIsLoading] = useState(true); // Isko App.jsx ke hisaab se theek kiya
+  const [isLoading] = useState(false); // Blocking loading screen hata di
 
   const persistSession = (authResponse) => {
     const { token: newToken, user: newUser } = authResponse;
@@ -45,18 +45,14 @@ export function AuthProvider({ children }) {
       localStorage.setItem("bulkfit_user", JSON.stringify(data));
     } catch (err) {
       console.error("Session expired or invalid.", err);
-      logout(); // Token invalid hone par user ko automatically logout karo
+      logout();
     }
   }, [logout]);
 
   useEffect(() => {
-    const bootstrap = async () => {
-      if (token) {
-        await refreshUser();
-      }
-      setIsLoading(false); // App ab seamlessly load hogi
-    };
-    bootstrap();
+    if (token) {
+      refreshUser(); // Background me silently sync hoga
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -64,7 +60,7 @@ export function AuthProvider({ children }) {
     user,
     token,
     isAuthenticated: !!token,
-    isLoading, // Yahan return kiya taaki App.jsx isko read kar sake
+    isLoading,
     login,
     register,
     logout,
