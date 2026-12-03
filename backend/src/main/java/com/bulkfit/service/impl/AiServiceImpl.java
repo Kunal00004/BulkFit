@@ -36,6 +36,10 @@ import java.util.regex.Pattern;
 public class AiServiceImpl implements AiService {
 
     private static final Pattern JSON_BLOCK_PATTERN = Pattern.compile("\\{[\\s\\S]*\\}");
+    private static final List<String> GEMINI_VISION_MODELS = List.of(
+            "gemini-3.1-flash-lite",
+            "gemini-2.5-flash"
+    );
 
     private final UserService userService;
     private final NutritionCalculator nutritionCalculator;
@@ -89,7 +93,6 @@ public class AiServiceImpl implements AiService {
                 }
                 """;
 
-        // Primary: Google Gemini Vision API Format
         Map<String, Object> geminiRequestBody = Map.of(
                 "contents", List.of(
                         Map.of("parts", List.of(
@@ -105,14 +108,7 @@ public class AiServiceImpl implements AiService {
                 )
         );
 
-        String rawText;
-        try {
-            rawText = callGoogleGeminiForVision(geminiRequestBody);
-        } catch (AiServiceException geminiError) {
-            log.warn("Gemini Vision failed ({}). Switching to Groq Vision fallback...", geminiError.getMessage());
-            rawText = callGroqVisionFallback(prompt, mimeType, base64Image);
-        }
-
+        String rawText = callGoogleGeminiWithFallback(geminiRequestBody);
         System.out.println("🤖 RAW AI RESPONSE: \n" + rawText);
         JsonNode json = extractJson(rawText);
 
@@ -196,22 +192,19 @@ public class AiServiceImpl implements AiService {
         return parseCoachResponse(rawText, calorieGoal, proteinGoal);
     }
 
-    private String callGroqVisionFallback(String prompt, String mimeType, String base64Image) {
-        String dataUrl = "data:" + mimeType + ";base64," + base64Image;
-
-        Map<String, Object> groqRequestBody = Map.of(
-                "model", "meta-llama/llama-4-scout-17b-16e-instruct",
-                "temperature", 0.2,
-                "max_tokens", 1500,
-                "messages", List.of(
-                        Map.of("role", "user", "content", List.of(
-                                Map.of("type", "text", "text", prompt),
-                                Map.of("type", "image_url", "image_url", Map.of("url", dataUrl))
-                        ))
-                )
-        );
-
-        return callGroqApi(groqRequestBody);
+    private String callGoogleGeminiWithFallback(Map<String, Object> requestBody) {
+        AiServiceException lastException = null;
+        for (String model : GEMINI_VISION_MODELS) {
+            try {
+                return callGoogleGeminiForVision(model, requestBody);
+            } catch (AiServiceException e) {
+                log.warn("Gemini model '{}' failed ({}). Trying next fallback model...", model, e.getMessage());
+                lastException = e;
+            }
+        }
+        throw lastException != null
+                ? lastException
+                : new AiServiceException("All Vision AI models are currently busy. Please try again in a moment.");
     }
 
     private String callGroqApi(Map<String, Object> requestBody) {
@@ -244,11 +237,11 @@ public class AiServiceImpl implements AiService {
             throw new AiServiceException("Groq Error: " + e.getResponseBodyAsString(), e);
         } catch (Exception e) {
             log.error("Groq API call failed", e);
-            throw new AiServiceException("Failed to reach the AI service.", e);
+            throw new AiServiceException("Failed to reach the AI service for text coaching.", e);
         }
     }
 
-    private String callGoogleGeminiForVision(Map<String, Object> requestBody) {
+    private String callGoogleGeminiForVision(String model, Map<String, Object> requestBody) {
         if (openRouterApiKey == null || openRouterApiKey.isBlank()) {
             throw new AiServiceException("Gemini API key is missing.");
         }
@@ -259,7 +252,7 @@ public class AiServiceImpl implements AiService {
                     .build();
 
             JsonNode response = freshClient.post()
-                    .uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=" + openRouterApiKey.trim())
+                    .uri("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + openRouterApiKey.trim())
                     .header("Content-Type", "application/json")
                     .bodyValue(requestBody)
                     .retrieve()
@@ -277,11 +270,11 @@ public class AiServiceImpl implements AiService {
             return textNode.asText();
 
         } catch (org.springframework.web.reactive.function.client.WebClientResponseException e) {
-            System.err.println("\n❌ GEMINI VISION REJECTED THE REQUEST!");
+            System.err.println("\n❌ GEMINI VISION (" + model + ") REJECTED THE REQUEST!");
             System.err.println("Exact Error from Gemini: " + e.getResponseBodyAsString() + "\n");
-            throw new AiServiceException("Gemini Vision Error: " + e.getResponseBodyAsString(), e);
+            throw new AiServiceException("Gemini Vision Error (" + model + "): " + e.getResponseBodyAsString(), e);
         } catch (Exception e) {
-            log.error("Gemini Vision API call failed", e);
+            log.error("Gemini Vision API call failed for model {}", model, e);
             throw new AiServiceException("Failed to reach the Vision AI service for image scanning.", e);
         }
     }
