@@ -4,6 +4,7 @@ import { Weight, Target, Flame, Utensils, Dumbbell, TrendingUp } from "lucide-re
 import { dashboardApi } from "../api/services";
 import { useAuth } from "../context/AuthContext.jsx";
 import MetricCard from "../components/MetricCard.jsx";
+import WaterIntakeCard from "../components/WaterIntakeCard.jsx";
 
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
@@ -77,7 +78,9 @@ export default function DashboardPage() {
     );
   }
 
-  const goalStatusValue = data.todayGoalMet ? "Surplus Hit" : `${Math.round((data.todayCaloriesConsumed / data.todayCalorieGoal) * 100)}%`;
+  const goalStatusValue = data.todayGoalMet
+    ? "Surplus Hit"
+    : `${Math.round((data.todayCaloriesConsumed / data.todayCalorieGoal) * 100)}%`;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -115,52 +118,56 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* Middle row: weight progression chart */}
-      <div className="glass-card p-5 sm:p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">Weight Progression</h2>
-            <p className="text-xs text-slate-500">Last 30 days</p>
+      {/* Middle row: Weight Progression Chart + Hydration Tracker */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <div className="lg:col-span-2 glass-card p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-100">Weight Progression</h2>
+              <p className="text-xs text-slate-500">Last 30 days</p>
+            </div>
+            <div className="flex items-center gap-1.5 text-emerald-400 text-sm font-medium">
+              <TrendingUp size={16} />
+              Trending up
+            </div>
           </div>
-          <div className="flex items-center gap-1.5 text-emerald-400 text-sm font-medium">
-            <TrendingUp size={16} />
-            Trending up
-          </div>
+
+          <ResponsiveContainer width="100%" height={270}>
+            <AreaChart data={data.weightProgression} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
+              <defs>
+                <linearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10B981" stopOpacity={0.4} />
+                  <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
+              <XAxis
+                dataKey="date"
+                tick={{ fill: "#64748B", fontSize: 11 }}
+                tickFormatter={(d) => d.slice(5)}
+                axisLine={{ stroke: "#1E293B" }}
+                tickLine={false}
+                interval={4}
+              />
+              <YAxis
+                tick={{ fill: "#64748B", fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                domain={["dataMin - 1", "dataMax + 1"]}
+              />
+              <Tooltip content={<ChartTooltip />} />
+              <Area
+                type="monotone"
+                dataKey="weightKg"
+                stroke="#10B981"
+                strokeWidth={2.5}
+                fill="url(#weightGradient)"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
         </div>
 
-        <ResponsiveContainer width="100%" height={260}>
-          <AreaChart data={data.weightProgression} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
-            <defs>
-              <linearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#10B981" stopOpacity={0.4} />
-                <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
-            <XAxis
-              dataKey="date"
-              tick={{ fill: "#64748B", fontSize: 11 }}
-              tickFormatter={(d) => d.slice(5)}
-              axisLine={{ stroke: "#1E293B" }}
-              tickLine={false}
-              interval={4}
-            />
-            <YAxis
-              tick={{ fill: "#64748B", fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              domain={["dataMin - 1", "dataMax + 1"]}
-            />
-            <Tooltip content={<ChartTooltip />} />
-            <Area
-              type="monotone"
-              dataKey="weightKg"
-              stroke="#10B981"
-              strokeWidth={2.5}
-              fill="url(#weightGradient)"
-            />
-          </AreaChart>
-        </ResponsiveContainer>
+        <WaterIntakeCard />
       </div>
 
       {/* Bottom row: recent meals & workouts */}

@@ -23,7 +23,15 @@ export const dietApi = {
   logFood: (payload) => api.post("/diet/logs", payload),
   getSummary: (date) => api.get("/diet/summary", { params: date ? { date } : {} }),
   deleteLog: (id) => api.delete(`/diet/logs/${id}`),
-  findOrCreateFood: (foodData) => api.post("/foods/find-or-create", foodData), 
+  findOrCreateFood: (foodData) => api.post("/foods/find-or-create", foodData),
+};
+
+// ---------- Water Intake ----------
+export const waterApi = {
+  getSummary: (date) => api.get("/water/summary", { params: date ? { date } : {} }),
+  logWater: (amountMl) => api.post("/water/logs", { amountMl }),
+  updateGoal: (dailyWaterGoalMl) => api.patch("/water/goal", { dailyWaterGoalMl }),
+  deleteLog: (id) => api.delete(`/water/logs/${id}`),
 };
 
 // ---------- Workout ----------
@@ -45,7 +53,6 @@ export const aiApi = {
     });
   },
   generatePlan: (data) => api.post("/ai/generate-plan", data),
-  
   getMyPlan: () => api.get("/ai/my-plan"),
   deleteMyPlan: () => api.delete("/ai/my-plan"),
 };

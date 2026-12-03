@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { Search, Plus, Trash2, Utensils, ChevronDown, Camera, Loader2, Sparkles, CheckCircle2, Minus, Flame, Beef, Wheat, Droplet, Info, ScanLine, X, Image as ImageIcon } from "lucide-react";
 import { dietApi, aiApi } from "../api/services";
 import CalorieProgressBar from "../components/CalorieProgressBar.jsx";
+import WaterIntakeCard from "../components/WaterIntakeCard.jsx";
 
 const MEAL_TYPES = ["BREAKFAST", "LUNCH", "SNACKS", "DINNER"];
 
@@ -544,6 +545,8 @@ export default function DietPage() {
               </form>
             </div>
           )}
+          {/* Hydration Tracker Card */}
+          <WaterIntakeCard/>
         </div>
 
         {/* RIGHT COLUMN: TODAY'S LOGS */}

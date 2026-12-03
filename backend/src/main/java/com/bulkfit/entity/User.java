@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "users")
 @Getter
-@Setter // Sirf Getter/Setter use karo, @Data HATA DO
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -32,7 +32,6 @@ public class User {
     @Column(nullable = false)
     private int age;
 
-    // Added: Gender (M/F) aur Activity Level BMR calculations ke liye zaroori hain
     @Column(nullable = false, length = 10)
     private String gender;
 
@@ -48,7 +47,9 @@ public class User {
     @Column(name = "target_weight_kg", nullable = false)
     private Double targetWeightKg;
 
-    // Role ko Enum banana chahiye tha, par abhi String hai toh DB length restrict karo
+    @Column(name = "daily_water_goal_ml")
+    private Integer dailyWaterGoalMl;
+
     @Column(nullable = false, length = 20)
     private String role;
 
@@ -59,7 +60,10 @@ public class User {
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
         if (this.role == null) {
-            this.role = "ROLE_USER"; // Spring Security standard "ROLE_" prefix mangta hai
+            this.role = "ROLE_USER";
+        }
+        if (this.dailyWaterGoalMl == null) {
+            this.dailyWaterGoalMl = 3000;
         }
     }
 }
