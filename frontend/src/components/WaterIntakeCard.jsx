@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { getCache, setCache } from "../utils/cache";
 import {
   Droplets,
   Plus,
@@ -16,15 +17,18 @@ const QUICK_AMOUNTS = [250, 300, 400, 500];
 const TARGET_PRESETS = [2500, 3000, 3500, 4000];
 
 export default function WaterIntakeCard() {
-  const [summary, setSummary] = useState({
-    totalMl: 0,
-    goalMl: 3000,
-    remainingMl: 3000,
-    percentage: 0,
-    goalMet: false,
-    logs: [],
-  });
-  const [loading, setLoading] = useState(true);
+  const cachedWater = getCache("water_summary");
+  const [summary, setSummary] = useState(
+    cachedWater || {
+      totalMl: 0,
+      goalMl: 3000,
+      remainingMl: 3000,
+      percentage: 0,
+      goalMet: false,
+      logs: [],
+    }
+  );
+  const [loading, setLoading] = useState(!cachedWater);
   const [busyAmount, setBusyAmount] = useState(null);
   const [error, setError] = useState("");
 
@@ -44,6 +48,7 @@ export default function WaterIntakeCard() {
     try {
       const { data } = await waterApi.getSummary();
       setSummary(data);
+      setCache("water_summary", data);
       setGoalInput(String(data.goalMl));
     } catch (err) {
       setError("Couldn't load hydration data.");
@@ -68,6 +73,7 @@ export default function WaterIntakeCard() {
     try {
       const { data } = await waterApi.logWater(parsed);
       setSummary(data);
+      setCache("water_summary", data);
       setCustomMl("");
       setShowCustom(false);
     } catch (err) {
@@ -90,6 +96,7 @@ export default function WaterIntakeCard() {
     try {
       const { data } = await waterApi.updateGoal(parsed);
       setSummary(data);
+      setCache("water_summary", data);
       setShowGoalEditor(false);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to update water target.");
@@ -104,6 +111,7 @@ export default function WaterIntakeCard() {
     try {
       const { data } = await waterApi.deleteLog(id);
       setSummary(data);
+      setCache("water_summary", data);
     } catch (err) {
       setError("Failed to remove water entry.");
     } finally {

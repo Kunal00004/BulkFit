@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { authApi, userApi } from "../api/services";
+import { clearCache } from "../utils/cache";
 
 const AuthContext = createContext(null);
 
@@ -22,6 +23,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     localStorage.removeItem("bulkfit_token");
     localStorage.removeItem("bulkfit_user");
+    clearCache();
     setToken(null);
     setUser(null);
   }, []);

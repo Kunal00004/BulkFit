@@ -6,7 +6,6 @@ import com.bulkfit.repository.ExerciseRepository;
 import com.bulkfit.service.ExerciseService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -16,11 +15,22 @@ import java.util.stream.Collectors;
 public class ExerciseServiceImpl implements ExerciseService {
 
     private final ExerciseRepository exerciseRepository;
+    private volatile List<ExerciseResponse> cachedExercises;
 
     @Override
-    @Transactional(readOnly = true) // Database connection ko optimize aur safe rakhne ke liye
     public List<ExerciseResponse> getAllExercises() {
-        return exerciseRepository.findAll().stream().map(this::toResponse).collect(Collectors.toList());
+        if (cachedExercises != null && !cachedExercises.isEmpty()) {
+            return cachedExercises;
+        }
+
+        List<ExerciseResponse> list = exerciseRepository.findAll().stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+
+        if (!list.isEmpty()) {
+            cachedExercises = list;
+        }
+        return list;
     }
 
     private ExerciseResponse toResponse(Exercise exercise) {

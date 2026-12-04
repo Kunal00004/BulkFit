@@ -5,6 +5,7 @@ import { dashboardApi } from "../api/services";
 import { useAuth } from "../context/AuthContext.jsx";
 import MetricCard from "../components/MetricCard.jsx";
 import WaterIntakeCard from "../components/WaterIntakeCard.jsx";
+import { getCache, setCache } from "../utils/cache";
 
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
@@ -45,9 +46,9 @@ function WorkoutRow({ log }) {
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cachedDashboard = getCache("dashboard");
+  const [data, setData] = useState(cachedDashboard);
+  const [loading, setLoading] = useState(!cachedDashboard);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -55,13 +56,17 @@ export default function DashboardPage() {
       try {
         const { data: dashboard } = await dashboardApi.getDashboard();
         setData(dashboard);
+        setCache("dashboard", dashboard);
       } catch (err) {
-        setError("Couldn't load your dashboard. Please try refreshing.");
+        if (!cachedDashboard) {
+          setError("Couldn't load your dashboard. Please try refreshing.");
+        }
       } finally {
         setLoading(false);
       }
     };
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (loading) {

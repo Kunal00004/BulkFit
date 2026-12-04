@@ -3,6 +3,7 @@ import { Search, Plus, Trash2, Utensils, ChevronDown, Camera, Loader2, Sparkles,
 import { dietApi, aiApi } from "../api/services";
 import CalorieProgressBar from "../components/CalorieProgressBar.jsx";
 import WaterIntakeCard from "../components/WaterIntakeCard.jsx";
+import { getCache, setCache } from "../utils/cache";
 
 const MEAL_TYPES = ["BREAKFAST", "LUNCH", "SNACKS", "DINNER"];
 
@@ -94,8 +95,9 @@ function FoodSearchDropdown({ onSelect, selectedFood }) {
 }
 
 export default function DietPage() {
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cachedDiet = getCache("diet_summary");
+  const [summary, setSummary] = useState(cachedDiet);
+  const [loading, setLoading] = useState(!cachedDiet);
   const [selectedFood, setSelectedFood] = useState(null);
   const [quantity, setQuantity] = useState(100);
   const [mealType, setMealType] = useState("BREAKFAST");
@@ -119,14 +121,16 @@ export default function DietPage() {
   const loadSummary = async () => {
     const { data } = await dietApi.getSummary();
     setSummary(data);
+    setCache("diet_summary", data);
   };
 
   useEffect(() => {
     (async () => {
-      setLoading(true);
+      if (!cachedDiet) setLoading(true);
       await loadSummary();
       setLoading(false);
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Cleanup camera stream if component unmounts

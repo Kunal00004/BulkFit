@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Plus, Minus, Dumbbell, Trash2, ChevronDown } from "lucide-react";
 import { workoutApi } from "../api/services";
+import { getCache, setCache } from "../utils/cache";
 
 let rowIdCounter = 0;
 const newRow = (reps = 10) => ({ _id: rowIdCounter++, reps });
@@ -58,30 +59,43 @@ function ExerciseSelect({ exercises, selected, onSelect }) {
 }
 
 export default function WorkoutPage() {
-  const [exercises, setExercises] = useState([]);
+  const cachedExercises = getCache("exercises");
+  const cachedRecent = getCache("recent_workouts");
+
+  const [exercises, setExercises] = useState(cachedExercises || []);
   const [selectedExercise, setSelectedExercise] = useState(null);
   const [rows, setRows] = useState([newRow(), newRow()]);
-  const [recentWorkouts, setRecentWorkouts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [recentWorkouts, setRecentWorkouts] = useState(cachedRecent || []);
+  const [loading, setLoading] = useState(!cachedExercises);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
-  const loadData = async () => {
-    const [{ data: exerciseList }, { data: recent }] = await Promise.all([
-      workoutApi.getExercises(),
-      workoutApi.getRecent(8),
-    ]);
-    setExercises(exerciseList);
-    setRecentWorkouts(recent);
+  const loadData = async (forceExercises = false) => {
+    const needsExercises = forceExercises || !getCache("exercises");
+    if (needsExercises) {
+      const [{ data: exerciseList }, { data: recent }] = await Promise.all([
+        workoutApi.getExercises(),
+        workoutApi.getRecent(8),
+      ]);
+      setExercises(exerciseList);
+      setRecentWorkouts(recent);
+      setCache("exercises", exerciseList);
+      setCache("recent_workouts", recent);
+    } else {
+      const { data: recent } = await workoutApi.getRecent(8);
+      setRecentWorkouts(recent);
+      setCache("recent_workouts", recent);
+    }
   };
 
   useEffect(() => {
     (async () => {
-      setLoading(true);
+      if (!cachedExercises) setLoading(true);
       await loadData();
       setLoading(false);
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const addRow = () => setRows((r) => [...r, newRow(r[r.length - 1]?.reps ?? 10)]);
