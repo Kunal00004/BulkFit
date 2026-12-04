@@ -4,9 +4,9 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { Dumbbell } from "lucide-react";
 
 export default function ProtectedRoute({ children }) {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-base">
         <div className="flex flex-col items-center gap-3 animate-fade-in">

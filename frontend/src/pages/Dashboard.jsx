@@ -46,6 +46,7 @@ function WorkoutRow({ log }) {
 }
 
 export default function DashboardPage() {
+  const { user } = useAuth();
   const cachedDashboard = getCache("dashboard");
   const [data, setData] = useState(cachedDashboard);
   const [loading, setLoading] = useState(!cachedDashboard);
@@ -77,15 +78,17 @@ export default function DashboardPage() {
     );
   }
 
-  if (error) {
+  if (error || !data) {
     return (
-      <div className="glass-card p-6 text-red-400 text-sm">{error}</div>
+      <div className="glass-card p-6 text-red-400 text-sm">
+        {error || "Couldn't load your dashboard. Please try refreshing."}
+      </div>
     );
   }
 
   const goalStatusValue = data.todayGoalMet
     ? "Surplus Hit"
-    : `${Math.round((data.todayCaloriesConsumed / data.todayCalorieGoal) * 100)}%`;
+    : `${data.todayCalorieGoal > 0 ? Math.round((data.todayCaloriesConsumed / data.todayCalorieGoal) * 100) : 0}%`;
 
   return (
     <div className="space-y-6 animate-fade-in">

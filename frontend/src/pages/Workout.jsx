@@ -91,9 +91,16 @@ export default function WorkoutPage() {
 
   useEffect(() => {
     (async () => {
-      if (!cachedExercises) setLoading(true);
-      await loadData();
-      setLoading(false);
+      try {
+        if (!cachedExercises) setLoading(true);
+        await loadData();
+      } catch (err) {
+        if (!cachedExercises) {
+          setError("Couldn't load workout data. Please refresh.");
+        }
+      } finally {
+        setLoading(false);
+      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -137,8 +144,13 @@ export default function WorkoutPage() {
   };
 
   const handleDelete = async (id) => {
-    await workoutApi.deleteLog(id);
-    await loadData();
+    setError("");
+    try {
+      await workoutApi.deleteLog(id);
+      await loadData();
+    } catch (err) {
+      setError("Failed to delete workout log. Please try again.");
+    }
   };
 
   if (loading) {
