@@ -22,7 +22,8 @@ const ALIAS_MAP = {
   "lunges": "bodyweight walking lunge",
   "walking lunges": "bodyweight walking lunge",
   "bulgarian split squats": "single leg squat",
-  "plank": "front plank",
+  "plank": "plank",
+  "front plank": "plank",
   "side plank": "side bridge",
   "plank shoulder taps": "plank",
   "glute bridges": "butt lift bridge",
@@ -35,17 +36,76 @@ const ALIAS_MAP = {
   "lateral raises": "side lateral raise",
   "bicep curls": "dumbbell bicep curl",
   "hammer curls": "hammer curls",
-  "resistance band chest press": "band chest press",
-  "resistance band chest fly": "cable crossover",
-  "resistance band lat pulldown": "band assisted pull up",
-  "resistance band seated row": "seated cable rows",
-  "resistance band face pulls": "face pull",
-  "resistance band bicep curls": "band bicep curl",
-  "resistance band tricep pushdown": "triceps pushdown",
-  "resistance band lateral raises": "side lateral raise",
-  "resistance band shoulder press": "band shoulder press",
-  "resistance band squats": "band squat",
+  "resistance band chest press": "bench press with bands",
+  "resistance band chest fly": "resistance band chest fly",
+  "resistance band lat pulldown": "resistance band lat pulldown",
+  "resistance band seated row": "resistance band seated row",
+  "resistance band face pulls": "band pull apart",
+  "resistance band pull apart": "band pull apart",
+  "resistance band bicep curls": "biceps curl with bands",
+  "resistance band tricep pushdown": "resistance band tricep pushdown",
+  "resistance band lateral raises": "lateral raise with bands",
+  "resistance band shoulder press": "shoulder press with bands",
+  "resistance band squats": "squats with bands",
   "resistance band glute bridge": "butt lift bridge",
+};
+
+const BAND_SETUP_META = {
+  "resistance band chest press": {
+    anchor: "Door Anchor (Chest Height)",
+    attachment: "Handles",
+    muscle: "Chest",
+  },
+  "resistance band chest fly": {
+    anchor: "Door Anchor (Shoulder Height)",
+    attachment: "Handles",
+    muscle: "Chest",
+  },
+  "resistance band lat pulldown": {
+    anchor: "Door Anchor (Top of Door)",
+    attachment: "Handles",
+    muscle: "Lats / Back",
+  },
+  "resistance band seated row": {
+    anchor: "Around Feet or Low Door Anchor",
+    attachment: "Handles",
+    muscle: "Middle Back",
+  },
+  "resistance band face pulls": {
+    anchor: "Door Anchor (Eye Level)",
+    attachment: "Handles",
+    muscle: "Rear Delts / Upper Back",
+  },
+  "resistance band bicep curls": {
+    anchor: "Under Both Feet",
+    attachment: "Handles",
+    muscle: "Biceps",
+  },
+  "resistance band tricep pushdown": {
+    anchor: "Door Anchor (Top of Door)",
+    attachment: "Handles",
+    muscle: "Triceps",
+  },
+  "resistance band lateral raises": {
+    anchor: "Under Feet",
+    attachment: "Handles",
+    muscle: "Shoulders",
+  },
+  "resistance band shoulder press": {
+    anchor: "Under Feet",
+    attachment: "Handles",
+    muscle: "Shoulders",
+  },
+  "resistance band squats": {
+    anchor: "Under Feet / Ankle Straps",
+    attachment: "Handles / Ankle Straps",
+    muscle: "Quads / Glutes",
+  },
+  "resistance band glute bridge": {
+    anchor: "Across Hips / Above Knees",
+    attachment: "Tube / Loop",
+    muscle: "Glutes",
+  },
 };
 
 const BAND_FORM_CUES = {
@@ -65,9 +125,9 @@ const BAND_FORM_CUES = {
     "Return arms overhead under control until you feel a lat stretch."
   ],
   "resistance band seated row": [
-    "Loop the band around your feet (seated with legs slightly bent) or attach at mid-level, holding the handles.",
-    "Pull the handles toward your lower ribs while squeezing your shoulder blades together; avoid rounding your lower back.",
-    "Extend arms forward slowly while maintaining steady tension."
+    "Sit on the floor with legs slightly bent and loop the tube securely around the arches of your feet (or use a low door anchor), holding both handles.",
+    "Sit tall with chest up and pull the handles toward your lower ribs while squeezing your shoulder blades together.",
+    "Extend arms forward slowly over 2–3 seconds without rounding your lower back."
   ],
   "resistance band face pulls": [
     "Anchor the tube at upper-chest or eye level and hold the handles with palms facing inward or slightly down.",
@@ -106,6 +166,15 @@ const BAND_FORM_CUES = {
   ]
 };
 
+const GYM_EQUIPMENT_BLOCKLIST = new Set([
+  "cable",
+  "machine",
+  "barbell",
+  "e-z curl bar",
+  "kettlebells",
+  "smith machine",
+]);
+
 function stripTrailingPrescription(rawText = "") {
   return String(rawText)
     .replace(/\s*[-–:|]\s*\d+\s*[x×]\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?\s*$/i, "")
@@ -130,10 +199,6 @@ export function normalizeExerciseName(str = "") {
     .trim();
 }
 
-/**
- * Parses both new AI format ("Push-Ups - 4x12", "Side Plank - 2x45s each side")
- * and old plain format ("Push-ups") safely.
- */
 export function parsePlanExercise(raw) {
   if (raw && typeof raw === "object") {
     const sets = Number(raw.sets) || 3;
@@ -195,7 +260,7 @@ async function loadFreeDb() {
   return freeDbPromise;
 }
 
-function findBestMatch(list, queryName) {
+function findBestMatch(list, queryName, { requireBand = false } = {}) {
   if (!list || !list.length) return null;
 
   const rawNorm = normalizeExerciseName(queryName);
@@ -209,12 +274,16 @@ function findBestMatch(list, queryName) {
     const itemName = normalizeExerciseName(item.name || item.title || "");
     if (!itemName) continue;
 
+    if (requireBand && !itemName.includes("band")) {
+      continue;
+    }
+
     if (itemName === target || itemName === rawNorm) {
       return item;
     }
 
     let score = 0;
-    if (itemName.includes(target) || target.includes(itemName)) {
+    if (target.length >= 5 && itemName.includes(target)) {
       score = 0.85;
     } else {
       const itemTokens = itemName.split(" ").filter((t) => t.length > 1);
@@ -232,7 +301,7 @@ function findBestMatch(list, queryName) {
     }
   }
 
-  return bestScore >= 0.45 ? bestItem : null;
+  return bestScore >= 0.5 ? bestItem : null;
 }
 
 function resolveGifUrl(item) {
@@ -254,8 +323,15 @@ export async function findExerciseDemo(exerciseName) {
 
   const [gifList, freeList] = await Promise.all([loadGifDb(), loadFreeDb()]);
 
-  const gifMatch = findBestMatch(gifList, cleanQuery);
-  const freeMatch = findBestMatch(freeList, cleanQuery);
+  const gifMatch = findBestMatch(gifList, cleanQuery, { requireBand: isBandOrTube });
+  const rawFreeMatch = findBestMatch(freeList, cleanQuery);
+
+  const isGymMachineMatch =
+    isBandOrTube &&
+    rawFreeMatch?.equipment &&
+    GYM_EQUIPMENT_BLOCKLIST.has(String(rawFreeMatch.equipment).toLowerCase());
+
+  const freeMatch = isGymMachineMatch ? null : rawFreeMatch;
 
   const gifUrl = resolveGifUrl(gifMatch);
   const images =
@@ -263,13 +339,30 @@ export async function findExerciseDemo(exerciseName) {
       ? freeMatch.images.map((img) => `${FREE_DB_IMG_BASE}${img}`)
       : [];
 
+  const setupMeta = isBandOrTube
+    ? BAND_SETUP_META[rawNorm] || {
+        anchor: "Door Anchor / Under Feet",
+        attachment: "Handles",
+        muscle: null,
+      }
+    : null;
+
   const matchedBaseName = freeMatch?.name || gifMatch?.name || cleanQuery;
   const displayMatchedName = isBandOrTube
-    ? `${cleanQuery} (ref: ${matchedBaseName})`
+    ? matchedBaseName.toLowerCase() === cleanQuery.toLowerCase()
+      ? cleanQuery
+      : `${cleanQuery} (ref: ${matchedBaseName})`
     : matchedBaseName;
 
   const instructions =
     (isBandOrTube && BAND_FORM_CUES[rawNorm]) || freeMatch?.instructions || [];
+
+  const primaryMuscles =
+    freeMatch?.primaryMuscles?.length > 0
+      ? freeMatch.primaryMuscles
+      : setupMeta?.muscle
+      ? [setupMeta.muscle]
+      : [];
 
   const equipment = isBandOrTube
     ? "resistance tube / band"
@@ -280,8 +373,9 @@ export async function findExerciseDemo(exerciseName) {
     gifUrl,
     images,
     instructions,
-    primaryMuscles: freeMatch?.primaryMuscles || [],
+    primaryMuscles,
     equipment,
+    bandSetup: setupMeta,
     youtubeUrl,
   };
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Play, Pause, ExternalLink, X, Loader2, Info } from "lucide-react";
+import { Play, Pause, ExternalLink, X, Loader2, Info, Anchor } from "lucide-react";
 import { findExerciseDemo } from "../utils/exerciseDemos";
 
 export default function ExerciseDemoViewer({ exerciseName, onClose }) {
@@ -80,8 +80,12 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 items-start">
-          {/* Visual Area */}
-          <div className="sm:col-span-2 relative rounded-xl overflow-hidden bg-white/95 border border-slate-700 flex items-center justify-center min-h-[180px]">
+          {/* Visual / Setup Area */}
+          <div
+            className={`sm:col-span-2 relative rounded-xl overflow-hidden border border-slate-700 flex items-center justify-center min-h-[180px] ${
+              activeImage ? "bg-white/95" : "bg-slate-900"
+            }`}
+          >
             {activeImage ? (
               <>
                 <img
@@ -103,6 +107,38 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
                   </button>
                 )}
               </>
+            ) : demo?.bandSetup ? (
+              <div className="p-4 w-full h-48 flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30">
+                <div className="flex items-center gap-2 text-emerald-400">
+                  <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center flex-shrink-0">
+                    <Anchor size={14} />
+                  </div>
+                  <span className="text-xs font-semibold tracking-wide uppercase">
+                    Tube Setup
+                  </span>
+                </div>
+                <div className="space-y-2 text-left">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                      Anchor Point
+                    </p>
+                    <p className="text-xs font-medium text-slate-200">
+                      {demo.bandSetup.anchor}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                      Attachment
+                    </p>
+                    <p className="text-xs font-medium text-slate-200">
+                      {demo.bandSetup.attachment}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Tap YouTube Demo for video form guide
+                </p>
+              </div>
             ) : (
               <div className="p-4 text-center bg-slate-900 w-full h-48 flex flex-col items-center justify-center gap-2">
                 <Info size={20} className="text-slate-500" />
