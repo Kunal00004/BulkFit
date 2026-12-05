@@ -107,31 +107,31 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
                   </button>
                 )}
               </>
-            ) : demo?.setupGuide ? (
+            ) : demo?.bandSetup ? (
               <div className="p-4 w-full h-48 flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30">
                 <div className="flex items-center gap-2 text-emerald-400">
                   <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center flex-shrink-0">
                     <Anchor size={14} />
                   </div>
                   <span className="text-xs font-semibold tracking-wide uppercase">
-                    {demo.setupGuide.title}
+                    Tube Setup
                   </span>
                 </div>
                 <div className="space-y-2 text-left">
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                      {demo.setupGuide.field1Label}
+                      Anchor Point
                     </p>
                     <p className="text-xs font-medium text-slate-200">
-                      {demo.setupGuide.field1Value}
+                      {demo.bandSetup.anchor}
                     </p>
                   </div>
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                      {demo.setupGuide.field2Label}
+                      Attachment
                     </p>
                     <p className="text-xs font-medium text-slate-200">
-                      {demo.setupGuide.field2Value}
+                      {demo.bandSetup.attachment}
                     </p>
                   </div>
                 </div>
