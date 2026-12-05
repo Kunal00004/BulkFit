@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Brain,
   Sparkles,
@@ -10,16 +11,18 @@ import {
   Target,
   Moon,
   Zap,
-  Trash2 // 🔥 Naya icon delete button ke liye
+  Trash2,
+  ArrowRight,
 } from "lucide-react";
 import { aiApi } from "../api/services";
+import { getCache, setCache } from "../utils/cache";
 
 const GOAL_OPTIONS = ["Lean Bulk", "Fat Loss", "Body Recomposition", "Maintenance"];
 const DIET_OPTIONS = ["Non-Veg", "Veg", "Vegan", "Eggetarian"];
 const WORKOUT_OPTIONS = [
   "Gym (Full Equipment)",
   "Home (Bodyweight Only - No Equipment)",
-  "Home (With Dumbbells)"
+  "Home (With Dumbbells)",
 ];
 
 function SelectField({ label, value, onChange, options, icon: Icon }) {
@@ -27,7 +30,12 @@ function SelectField({ label, value, onChange, options, icon: Icon }) {
     <div>
       <label className="label-text">{label}</label>
       <div className="relative">
-        {Icon && <Icon className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" size={16} />}
+        {Icon && (
+          <Icon
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+            size={16}
+          />
+        )}
         <select
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -48,7 +56,7 @@ function SelectField({ label, value, onChange, options, icon: Icon }) {
   );
 }
 
-function WorkoutDayAccordion({ day, isOpen, onToggle }) {
+function WorkoutDayAccordion({ day, isOpen, onToggle, onStartDay }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/40 overflow-hidden transition-all duration-300">
       <button
@@ -71,21 +79,33 @@ function WorkoutDayAccordion({ day, isOpen, onToggle }) {
         </div>
         <ChevronDown
           size={16}
-          className={`text-slate-500 transition-transform duration-300 flex-shrink-0 ${isOpen ? "rotate-180" : ""}`}
+          className={`text-slate-500 transition-transform duration-300 flex-shrink-0 ${
+            isOpen ? "rotate-180" : ""
+          }`}
         />
       </button>
 
       {isOpen && (
-        <div className="px-4 pb-4 pt-1 animate-fade-in">
+        <div className="px-4 pb-4 pt-1 animate-fade-in space-y-3">
           {day.exercises?.length ? (
-            <ul className="space-y-1.5">
-              {day.exercises.map((ex, i) => (
-                <li key={i} className="flex items-center gap-2 text-sm text-slate-300 pl-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0" />
-                  {ex}
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="space-y-1.5">
+                {day.exercises.map((ex, i) => (
+                  <li key={i} className="flex items-center gap-2 text-sm text-slate-300 pl-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0" />
+                    {typeof ex === "string" ? ex : `${ex.name} - ${ex.sets}x${ex.reps}`}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={onStartDay}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition-colors"
+              >
+                Track {day.day}'s Workout
+                <ArrowRight size={13} />
+              </button>
+            </>
           ) : (
             <p className="text-sm text-slate-500">Rest and recover — let those muscles grow.</p>
           )}
@@ -116,7 +136,9 @@ function MealDayAccordion({ day, isOpen, onToggle }) {
         </div>
         <ChevronDown
           size={16}
-          className={`text-slate-500 transition-transform duration-300 flex-shrink-0 ${isOpen ? "rotate-180" : ""}`}
+          className={`text-slate-500 transition-transform duration-300 flex-shrink-0 ${
+            isOpen ? "rotate-180" : ""
+          }`}
         />
       </button>
 
@@ -147,32 +169,36 @@ function MealDayAccordion({ day, isOpen, onToggle }) {
 }
 
 export default function CoachPage() {
+  const navigate = useNavigate();
+  const cachedPlan = getCache("ai_plan");
+
   const [goal, setGoal] = useState(GOAL_OPTIONS[0]);
   const [dietPreference, setDietPreference] = useState(DIET_OPTIONS[0]);
   const [workoutStyle, setWorkoutStyle] = useState(WORKOUT_OPTIONS[0]);
 
-  const [plan, setPlan] = useState(null);
+  const [plan, setPlan] = useState(cachedPlan);
   const [loading, setLoading] = useState(false);
-  const [isFetching, setIsFetching] = useState(true); // 🔥 Page load loading state
+  const [isFetching, setIsFetching] = useState(!cachedPlan);
   const [error, setError] = useState("");
 
   const [openWorkoutDay, setOpenWorkoutDay] = useState(0);
   const [openMealDay, setOpenMealDay] = useState(null);
-  const [activeTab, setActiveTab] = useState("workout"); // 'workout' | 'meals'
+  const [activeTab, setActiveTab] = useState("workout");
 
- // 🔥 UPDATED useEffect
   useEffect(() => {
     const fetchSavedPlan = async () => {
       try {
-        const { data } = await aiApi.getMyPlan(); // Ab ye function exist karta hai!
+        const { data } = await aiApi.getMyPlan();
         if (data) {
-          // Backend se agar string format me aaya to usko JSON object me badal do
-          const parsedPlan = typeof data === 'string' ? JSON.parse(data) : data;
+          const parsedPlan = typeof data === "string" ? JSON.parse(data) : data;
           setPlan(parsedPlan);
+          setCache("ai_plan", parsedPlan);
+        } else {
+          setPlan(null);
+          setCache("ai_plan", null);
         }
-      } catch (err) {
-        // Console me error dikhega agar plan save nahi hoga, jo ki normal hai
-        console.log("Koi purana plan nahi mila ya fetch nahi hua."); 
+      } catch {
+        // Normal when no saved plan exists yet
       } finally {
         setIsFetching(false);
       }
@@ -180,17 +206,17 @@ export default function CoachPage() {
     fetchSavedPlan();
   }, []);
 
-  // 🔥 NAYA FUNCTION PLAN DELETE KARNE KE LIYE
   const handleDeletePlan = async () => {
     if (!window.confirm("Are you sure you want to delete your current plan?")) return;
-    
+
     setIsFetching(true);
     try {
       await aiApi.deleteMyPlan();
       setPlan(null);
+      setCache("ai_plan", null);
       setOpenWorkoutDay(0);
       setOpenMealDay(null);
-    } catch (err) {
+    } catch {
       setError("Failed to delete plan. Please try again.");
     } finally {
       setIsFetching(false);
@@ -205,6 +231,7 @@ export default function CoachPage() {
     try {
       const { data } = await aiApi.generatePlan({ goal, dietPreference, workoutStyle });
       setPlan(data);
+      setCache("ai_plan", data);
       setOpenWorkoutDay(0);
       setOpenMealDay(null);
       setActiveTab("workout");
@@ -244,7 +271,13 @@ export default function CoachPage() {
           )}
 
           <form onSubmit={handleGenerate} className="space-y-4">
-            <SelectField label="Primary Goal" value={goal} onChange={setGoal} options={GOAL_OPTIONS} icon={Target} />
+            <SelectField
+              label="Primary Goal"
+              value={goal}
+              onChange={setGoal}
+              options={GOAL_OPTIONS}
+              icon={Target}
+            />
             <SelectField
               label="Diet Preference"
               value={dietPreference}
@@ -260,12 +293,15 @@ export default function CoachPage() {
               icon={Dumbbell}
             />
 
-            <button type="submit" disabled={loading || isFetching} className="btn-primary w-full flex items-center justify-center gap-2">
+            <button
+              type="submit"
+              disabled={loading || isFetching}
+              className="btn-primary w-full flex items-center justify-center gap-2"
+            >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
               {loading ? "Crafting your plan..." : "Generate My Plan"}
             </button>
-            
-            {/* 🔥 Delete Plan Button - Sirf tab dikhega jab plan majood hoga */}
+
             {plan && (
               <button
                 type="button"
@@ -287,7 +323,6 @@ export default function CoachPage() {
 
         {/* Plan display area */}
         <div className="lg:col-span-3">
-          {/* 🔥 Modified Loading UI to handle both Generating and Fetching */}
           {(loading || isFetching) && (
             <div className="glass-card p-10 flex flex-col items-center justify-center text-center gap-3 animate-fade-in">
               <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center">
@@ -297,8 +332,8 @@ export default function CoachPage() {
                 {loading ? "AI is crafting your perfect plan..." : "Fetching your saved plan..."}
               </p>
               <p className="text-xs text-slate-500 max-w-xs">
-                {loading 
-                  ? "Analyzing your profile and building a personalized 7-day routine. This can take a few seconds." 
+                {loading
+                  ? "Analyzing your profile and building a personalized 7-day routine. This can take a few seconds."
                   : "Loading your data from the database."}
               </p>
             </div>
@@ -328,14 +363,18 @@ export default function CoachPage() {
                   <div className="rounded-xl bg-slate-900/50 border border-slate-800 px-4 py-3 flex items-center gap-3">
                     <Flame className="text-emerald-400 flex-shrink-0" size={18} />
                     <div>
-                      <p className="text-lg font-bold text-slate-50">{Math.round(plan.dailyCalorieTarget)}</p>
+                      <p className="text-lg font-bold text-slate-50">
+                        {Math.round(plan.dailyCalorieTarget)}
+                      </p>
                       <p className="text-xs text-slate-500">kcal / day target</p>
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-900/50 border border-slate-800 px-4 py-3 flex items-center gap-3">
                     <Target className="text-emerald-400 flex-shrink-0" size={18} />
                     <div>
-                      <p className="text-lg font-bold text-slate-50">{Math.round(plan.dailyProteinTargetGrams)}g</p>
+                      <p className="text-lg font-bold text-slate-50">
+                        {Math.round(plan.dailyProteinTargetGrams)}g
+                      </p>
                       <p className="text-xs text-slate-500">protein / day target</p>
                     </div>
                   </div>
@@ -366,15 +405,28 @@ export default function CoachPage() {
 
               {/* Weekly workout accordion */}
               {activeTab === "workout" && (
-                <div className="space-y-2">
-                  {plan.weeklyWorkoutPlan?.map((day, idx) => (
-                    <WorkoutDayAccordion
-                      key={idx}
-                      day={day}
-                      isOpen={openWorkoutDay === idx}
-                      onToggle={() => setOpenWorkoutDay(openWorkoutDay === idx ? null : idx)}
-                    />
-                  ))}
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/workout")}
+                    className="w-full py-3 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-semibold text-sm flex items-center justify-center gap-2 transition-all"
+                  >
+                    <Dumbbell size={16} />
+                    Start Today's Interactive Workout
+                    <ArrowRight size={16} />
+                  </button>
+
+                  <div className="space-y-2">
+                    {plan.weeklyWorkoutPlan?.map((day, idx) => (
+                      <WorkoutDayAccordion
+                        key={idx}
+                        day={day}
+                        isOpen={openWorkoutDay === idx}
+                        onToggle={() => setOpenWorkoutDay(openWorkoutDay === idx ? null : idx)}
+                        onStartDay={() => navigate("/workout", { state: { dayIndex: idx } })}
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
 

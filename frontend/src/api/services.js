@@ -37,9 +37,11 @@ export const waterApi = {
 // ---------- Workout ----------
 export const workoutApi = {
   getExercises: () => api.get("/exercises"),
+  findOrCreateExercise: (payload) => api.post("/exercises/find-or-create", payload),
   logWorkout: (payload) => api.post("/workout/logs", payload),
   logWorkoutBatch: (payloadArray) => api.post("/workout/logs/batch", payloadArray),
   getRecent: (limit = 5) => api.get("/workout/logs/recent", { params: { limit } }),
+  getToday: () => api.get("/workout/logs/today"),
   deleteLog: (id) => api.delete(`/workout/logs/${id}`),
 };
 
