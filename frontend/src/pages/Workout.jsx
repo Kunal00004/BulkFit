@@ -155,6 +155,34 @@ export default function WorkoutPage() {
   const [rows, setRows] = useState([newManualRow(), newManualRow()]);
   const [submitting, setSubmitting] = useState(false);
 
+  const addLogLocally = (savedLog) => {
+    setTodayLogs((prev) => {
+      const next = [savedLog, ...prev.filter((l) => l.id !== savedLog.id)];
+      setCache("today_workouts", next);
+      return next;
+    });
+    setRecentWorkouts((prev) => {
+      const next = [savedLog, ...prev.filter((l) => l.id !== savedLog.id)].slice(0, 8);
+      setCache("recent_workouts", next);
+      return next;
+    });
+    setCache("dashboard", null);
+  };
+
+  const removeLogLocally = (logId) => {
+    setTodayLogs((prev) => {
+      const next = prev.filter((l) => l.id !== logId);
+      setCache("today_workouts", next);
+      return next;
+    });
+    setRecentWorkouts((prev) => {
+      const next = prev.filter((l) => l.id !== logId);
+      setCache("recent_workouts", next);
+      return next;
+    });
+    setCache("dashboard", null);
+  };
+
   const loadAll = async (forceExercises = false) => {
     const needsExercises = forceExercises || !getCache("exercises");
     const [planRes, recentRes, todayRes, exRes] = await Promise.allSettled([
@@ -330,14 +358,15 @@ export default function WorkoutPage() {
 
     try {
       if (row.completed && row.logId) {
-        await workoutApi.deleteLog(row.logId);
-        const updatedToday = todayLogs.filter((l) => l.id !== row.logId);
-        const updatedRecent = recentWorkouts.filter((l) => l.id !== row.logId);
-        setTodayLogs(updatedToday);
-        setRecentWorkouts(updatedRecent);
-        setCache("today_workouts", updatedToday);
-        setCache("recent_workouts", updatedRecent);
-        setCache("dashboard", null);
+        try {
+          await workoutApi.deleteLog(row.logId);
+        } catch (delErr) {
+          // 404 means the log was already removed from DB — sync local state cleanly
+          if (delErr.response?.status !== 404) {
+            throw delErr;
+          }
+        }
+        removeLogLocally(row.logId);
 
         if (restTimer?.exKey === ex.key && restTimer?.setIdx === setIdx) {
           setRestTimer(null);
@@ -379,13 +408,7 @@ export default function WorkoutPage() {
         weightKg: parsedWeight != null && !Number.isNaN(parsedWeight) && parsedWeight >= 0 ? parsedWeight : null,
       });
 
-      const updatedToday = [savedLog, ...todayLogs];
-      const updatedRecent = [savedLog, ...recentWorkouts].slice(0, 8);
-      setTodayLogs(updatedToday);
-      setRecentWorkouts(updatedRecent);
-      setCache("today_workouts", updatedToday);
-      setCache("recent_workouts", updatedRecent);
-      setCache("dashboard", null);
+      addLogLocally(savedLog);
 
       setRestTimer({
         exKey: ex.key,
@@ -446,10 +469,13 @@ export default function WorkoutPage() {
     setError("");
     try {
       await workoutApi.deleteLog(id);
-      setCache("dashboard", null);
-      await loadAll();
-    } catch {
-      setError("Failed to delete workout log. Please try again.");
+      removeLogLocally(id);
+    } catch (err) {
+      if (err.response?.status === 404) {
+        removeLogLocally(id);
+      } else {
+        setError("Failed to delete workout log. Please try again.");
+      }
     }
   };
 
@@ -497,7 +523,7 @@ export default function WorkoutPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="max-w-5xl mx-auto space-y-6 animate-fade-in">
       {/* Header + Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -541,14 +567,22 @@ export default function WorkoutPage() {
       </div>
 
       {error && (
-        <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs sm:text-sm">
-          {error}
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs sm:text-sm animate-fade-in">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="text-red-400/70 hover:text-red-300 transition-colors"
+            title="Dismiss"
+          >
+            <X size={15} />
+          </button>
         </div>
       )}
 
       {/* ==================== TAB 1: INTERACTIVE MY PLAN ==================== */}
       {activeTab === "plan" && (
-        <div className="max-w-4xl space-y-5">
+        <div className="space-y-5">
           {!weeklyPlan.length ? (
             <div className="relative overflow-hidden rounded-2xl border border-slate-700/80 bg-gradient-to-br from-slate-800/70 via-slate-900/80 to-emerald-950/40 p-10 text-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto shadow-glow">
