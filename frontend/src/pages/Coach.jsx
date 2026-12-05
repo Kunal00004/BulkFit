@@ -23,6 +23,8 @@ const WORKOUT_OPTIONS = [
   "Gym (Full Equipment)",
   "Home (Bodyweight Only - No Equipment)",
   "Home (With Dumbbells)",
+  "Home (With Resistance Tubes / Bands)",
+  "Home (Resistance Tubes + Dumbbells)",
 ];
 
 function SelectField({ label, value, onChange, options, icon: Icon }) {

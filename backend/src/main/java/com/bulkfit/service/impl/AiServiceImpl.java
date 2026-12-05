@@ -144,6 +144,20 @@ public class AiServiceImpl implements AiService {
         double calorieGoal = nutritionCalculator.calculateDailyCalorieGoal(user);
         double proteinGoal = nutritionCalculator.calculateDailyProteinGoalGrams(user);
 
+        String styleLower = request.getWorkoutStyle() != null ? request.getWorkoutStyle().toLowerCase() : "";
+        String equipmentRule;
+        if (styleLower.contains("resistance") && styleLower.contains("dumbbell")) {
+            equipmentRule = "- STRICT EQUIPMENT RULE: Use ONLY resistance tubes/bands (with handles, door anchor, ankle straps), dumbbells, and bodyweight exercises (e.g., Resistance Band Lat Pulldown, Resistance Band Seated Row, Resistance Band Chest Fly, Push-Ups, Dumbbell Shoulder Press). NEVER suggest barbells or gym machines.";
+        } else if (styleLower.contains("resistance")) {
+            equipmentRule = "- STRICT EQUIPMENT RULE: Use ONLY resistance tube/band exercises (using handles, door anchor, and ankle straps—e.g., Resistance Band Chest Press, Resistance Band Lat Pulldown, Resistance Band Seated Row, Resistance Band Face Pulls, Resistance Band Bicep Curls, Resistance Band Tricep Pushdown, Resistance Band Lateral Raises, Resistance Band Squats) combined with bodyweight compounds (Normal/Incline/Decline Push-Ups, Lunges, Plank). NEVER suggest dumbbells, barbells, or gym machines.";
+        } else if (styleLower.contains("bodyweight")) {
+            equipmentRule = "- STRICT EQUIPMENT RULE: Use ONLY zero-equipment bodyweight exercises. NEVER suggest dumbbells, bands, barbells, or machines.";
+        } else if (styleLower.contains("dumbbell")) {
+            equipmentRule = "- STRICT EQUIPMENT RULE: Use ONLY dumbbell and bodyweight exercises. NEVER suggest barbells or gym machines.";
+        } else {
+            equipmentRule = "- Use standard gym equipment (barbells, dumbbells, cables, machines) appropriate for hypertrophy.";
+        }
+
         String prompt = String.format("""
                 CRITICAL INSTRUCTION: Return ONLY a valid JSON object. No markdown, no extra text.
                 
@@ -168,13 +182,15 @@ public class AiServiceImpl implements AiService {
                 }
                 Rules:
                 - Must contain exactly 7 entries per array (Monday to Sunday).
-                - Format EVERY exercise string strictly as "Exercise Name - SETSxREPS" (e.g. "Dumbbell Shoulder Press - 4x10", "Push-Ups - 3x15").
+                %s
+                - Format EVERY exercise string strictly as "Exercise Name - SETSxREPS" (e.g. "Resistance Band Lat Pulldown - 4x12", "Push-Ups - 3x15").
                 - For rest days, set restDay to true and exercises to an empty array [].
                 - Keep meal descriptions short.
                 """,
                 user.getCurrentWeightKg(), user.getHeightCm(), user.getAge(),
                 request.getGoal(), request.getDietPreference(), request.getWorkoutStyle(),
-                calorieGoal, proteinGoal
+                calorieGoal, proteinGoal,
+                equipmentRule
         );
 
         Map<String, Object> requestBody = Map.of(

@@ -31,6 +31,16 @@ const ALIAS_MAP = {
   "lateral raises": "side lateral raise",
   "bicep curls": "dumbbell bicep curl",
   "hammer curls": "hammer curls",
+  "resistance band chest press": "band chest press",
+  "resistance band chest fly": "cable crossover",
+  "resistance band lat pulldown": "band assisted pull up",
+  "resistance band seated row": "seated cable rows",
+  "resistance band face pulls": "face pull",
+  "resistance band bicep curls": "band bicep curl",
+  "resistance band tricep pushdown": "triceps pushdown",
+  "resistance band lateral raises": "side lateral raise",
+  "resistance band shoulder press": "band shoulder press",
+  "resistance band squats": "band squat",
 };
 
 export function normalizeExerciseName(str = "") {
@@ -40,6 +50,8 @@ export function normalizeExerciseName(str = "") {
     .replace(/\bdb\b/g, "dumbbell")
     .replace(/\bbb\b/g, "barbell")
     .replace(/\bbw\b/g, "bodyweight")
+    .replace(/\bresistance\s+tubes?\b/g, "resistance band")
+    .replace(/\btubes?\b/g, "band")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
