@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Flame, Mail, Lock, User as UserIcon, Ruler, Weight, Target, Cake, Eye, EyeOff, Check, X, Activity, Users } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
+import InstallAppBanner from "../components/InstallAppBanner.jsx";
 
 // 1. Removed personal hardcoded data. Added generic empty defaults and new fields.
 const initialRegisterState = {
@@ -144,6 +145,8 @@ export default function AuthPage() {
       {/* Right: Auth form */}
       <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-10 h-screen overflow-y-auto">
         <div className="w-full max-w-md my-auto pb-8 pt-8">
+          <InstallAppBanner />
+
           <div className="lg:hidden flex items-center gap-2 mb-8 justify-center">
             <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center">
               <Flame className="w-5 h-5 text-slate-900" strokeWidth={2.5} />

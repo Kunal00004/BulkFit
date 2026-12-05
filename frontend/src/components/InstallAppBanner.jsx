@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Download, X, Share, Smartphone } from "lucide-react";
 
+let cachedDeferredPrompt = null;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    cachedDeferredPrompt = e;
+  });
+}
+
 function isRunningStandalone() {
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
@@ -13,7 +22,7 @@ function isIosDevice() {
 }
 
 export default function InstallAppBanner() {
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(() => cachedDeferredPrompt);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [isInstalled, setIsInstalled] = useState(isRunningStandalone);
   const [dismissed, setDismissed] = useState(
@@ -25,10 +34,12 @@ export default function InstallAppBanner() {
   useEffect(() => {
     const handleBeforeInstall = (e) => {
       e.preventDefault();
+      cachedDeferredPrompt = e;
       setDeferredPrompt(e);
     };
 
     const handleAppInstalled = () => {
+      cachedDeferredPrompt = null;
       setIsInstalled(true);
       setDeferredPrompt(null);
     };
@@ -49,6 +60,7 @@ export default function InstallAppBanner() {
       if (outcome === "accepted") {
         setIsInstalled(true);
       }
+      cachedDeferredPrompt = null;
       setDeferredPrompt(null);
     } else if (ios) {
       setShowIosGuide((v) => !v);
@@ -60,7 +72,6 @@ export default function InstallAppBanner() {
     setDismissed(true);
   };
 
-  // Hide if already installed, dismissed, or browser doesn't support install prompt (non-iOS)
   if (isInstalled || dismissed || (!deferredPrompt && !ios)) {
     return null;
   }
