@@ -185,7 +185,7 @@ public class AiServiceImpl implements AiService {
                 %s
                 - Format EVERY exercise string strictly as "Exercise Name - SETSxREPS" (e.g. "Resistance Band Lat Pulldown - 4x12", "Push-Ups - 3x15").
                 - For rest days, set restDay to true and exercises to an empty array [].
-                - Keep meal descriptions short.
+                - Keep meal descriptions short (max 8 words).
                 """,
                 user.getCurrentWeightKg(), user.getHeightCm(), user.getAge(),
                 request.getGoal(), request.getDietPreference(), request.getWorkoutStyle(),
@@ -195,7 +195,9 @@ public class AiServiceImpl implements AiService {
 
         Map<String, Object> requestBody = Map.of(
                 "model", "openai/gpt-oss-20b",
-                "max_tokens", 2500,
+                "max_tokens", 6000,
+                "reasoning_effort", "low",
+                "response_format", Map.of("type", "json_object"),
                 "messages", List.of(
                         Map.of("role", "system", "content", "You are a helpful AI fitness coach. Output ONLY valid JSON."),
                         Map.of("role", "user", "content", prompt)
@@ -311,7 +313,11 @@ public class AiServiceImpl implements AiService {
             throw new AiServiceException("AI returned empty text.");
         }
 
-        String cleanedText = rawText.replaceAll("```json", "").replaceAll("```", "").trim();
+        String cleanedText = rawText
+                .replaceAll("(?s)<think>.*?</think>", "")
+                .replaceAll("```json", "")
+                .replaceAll("```", "")
+                .trim();
 
         try {
             return objectMapper.readTree(cleanedText);
@@ -321,9 +327,11 @@ public class AiServiceImpl implements AiService {
                 try {
                     return objectMapper.readTree(matcher.group());
                 } catch (Exception e) {
+                    log.error("Failed to parse extracted JSON block from rawText: {}", rawText);
                     throw new AiServiceException("AI response could not be parsed.", e);
                 }
             }
+            log.error("Failed to parse JSON from rawText: {}", rawText);
             throw new AiServiceException("AI response could not be parsed.", firstAttemptFailed);
         }
     }
