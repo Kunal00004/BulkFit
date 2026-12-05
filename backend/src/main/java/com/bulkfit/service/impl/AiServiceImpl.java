@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -43,9 +44,12 @@ public class AiServiceImpl implements AiService {
 
     private final UserService userService;
     private final NutritionCalculator nutritionCalculator;
-    private final ObjectMapper objectMapper = new ObjectMapper();
-
     private final AiPlanRepository aiPlanRepository;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final WebClient webClient = WebClient.builder()
+            .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(10 * 1024 * 1024))
+            .build();
 
     @Value("${bulkfit.ai.groq.apiKey}")
     private String groqApiKey;
@@ -109,7 +113,7 @@ public class AiServiceImpl implements AiService {
         );
 
         String rawText = callGoogleGeminiWithFallback(geminiRequestBody);
-        System.out.println("🤖 RAW AI RESPONSE: \n" + rawText);
+        log.debug("Raw Gemini vision response: {}", rawText);
         JsonNode json = extractJson(rawText);
 
         List<DetectedItem> detectedItems = new ArrayList<>();
@@ -184,13 +188,20 @@ public class AiServiceImpl implements AiService {
         );
 
         String rawText = callGroqApi(requestBody);
+        AiCoachResponse parsed = parseCoachResponse(rawText, calorieGoal, proteinGoal);
 
-        AiPlan existingPlan = aiPlanRepository.findByUser(user).orElse(new AiPlan());
-        existingPlan.setUser(user);
-        existingPlan.setPlanJsonData(rawText);
-        aiPlanRepository.save(existingPlan);
+        try {
+            String cleanJson = objectMapper.writeValueAsString(parsed);
+            AiPlan existingPlan = aiPlanRepository.findByUser(user).orElse(new AiPlan());
+            existingPlan.setUser(user);
+            existingPlan.setPlanJsonData(cleanJson);
+            aiPlanRepository.save(existingPlan);
+        } catch (Exception e) {
+            log.error("Failed to serialize parsed AI plan before saving", e);
+            throw new AiServiceException("Failed to save your coaching plan. Please try again.", e);
+        }
 
-        return parseCoachResponse(rawText, calorieGoal, proteinGoal);
+        return parsed;
     }
 
     private String callGoogleGeminiWithFallback(Map<String, Object> requestBody) {
@@ -209,14 +220,14 @@ public class AiServiceImpl implements AiService {
     }
 
     private String callGroqApi(Map<String, Object> requestBody) {
-        try {
-            WebClient freshClient = WebClient.builder()
-                    .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(10 * 1024 * 1024))
-                    .build();
+        if (groqApiKey == null || groqApiKey.isBlank()) {
+            throw new AiServiceException("AI coaching service is not configured.");
+        }
 
-            JsonNode response = freshClient.post()
+        try {
+            JsonNode response = webClient.post()
                     .uri("https://api.groq.com/openai/v1/chat/completions")
-                    .header("Authorization", "Bearer " + groqApiKey)
+                    .header("Authorization", "Bearer " + groqApiKey.trim())
                     .header("Content-Type", "application/json")
                     .bodyValue(requestBody)
                     .retrieve()
@@ -224,7 +235,7 @@ public class AiServiceImpl implements AiService {
                     .block();
 
             if (response == null) {
-                throw new AiServiceException("AI returned an empty response");
+                throw new AiServiceException("AI returned an empty response.");
             }
 
             JsonNode textNode = response.path("choices").path(0).path("message").path("content");
@@ -233,26 +244,24 @@ public class AiServiceImpl implements AiService {
             }
             return textNode.asText();
 
-        } catch (org.springframework.web.reactive.function.client.WebClientResponseException e) {
-            System.err.println("\n❌ GROQ API REJECTED THE REQUEST: " + e.getResponseBodyAsString() + "\n");
-            throw new AiServiceException("Groq Error: " + e.getResponseBodyAsString(), e);
+        } catch (WebClientResponseException e) {
+            log.error("Groq API rejected request (status {}): {}", e.getStatusCode(), e.getResponseBodyAsString());
+            throw new AiServiceException("AI coach is temporarily unavailable. Please try again in a moment.", e);
+        } catch (AiServiceException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Groq API call failed", e);
-            throw new AiServiceException("Failed to reach the AI service for text coaching.", e);
+            throw new AiServiceException("Failed to reach the AI coaching service. Please try again.", e);
         }
     }
 
     private String callGoogleGeminiForVision(String model, Map<String, Object> requestBody) {
         if (openRouterApiKey == null || openRouterApiKey.isBlank()) {
-            throw new AiServiceException("Gemini API key is missing.");
+            throw new AiServiceException("Vision AI service is not configured.");
         }
 
         try {
-            WebClient freshClient = WebClient.builder()
-                    .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(10 * 1024 * 1024))
-                    .build();
-
-            JsonNode response = freshClient.post()
+            JsonNode response = webClient.post()
                     .uri("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + openRouterApiKey.trim())
                     .header("Content-Type", "application/json")
                     .bodyValue(requestBody)
@@ -261,22 +270,23 @@ public class AiServiceImpl implements AiService {
                     .block();
 
             if (response == null) {
-                throw new AiServiceException("AI returned an empty response");
+                throw new AiServiceException("Vision AI returned an empty response.");
             }
 
             JsonNode textNode = response.path("candidates").path(0).path("content").path("parts").path(0).path("text");
             if (textNode.isMissingNode() || textNode.asText().isBlank()) {
-                throw new AiServiceException("AI did not return a usable result.");
+                throw new AiServiceException("Vision AI did not return a usable result.");
             }
             return textNode.asText();
 
-        } catch (org.springframework.web.reactive.function.client.WebClientResponseException e) {
-            System.err.println("\n❌ GEMINI VISION (" + model + ") REJECTED THE REQUEST!");
-            System.err.println("Exact Error from Gemini: " + e.getResponseBodyAsString() + "\n");
-            throw new AiServiceException("Gemini Vision Error (" + model + "): " + e.getResponseBodyAsString(), e);
+        } catch (WebClientResponseException e) {
+            log.error("Gemini Vision ({}) rejected request (status {}): {}", model, e.getStatusCode(), e.getResponseBodyAsString());
+            throw new AiServiceException("Food scanner is temporarily busy. Please try again in a moment.", e);
+        } catch (AiServiceException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Gemini Vision API call failed for model {}", model, e);
-            throw new AiServiceException("Failed to reach the Vision AI service for image scanning.", e);
+            throw new AiServiceException("Failed to reach the Vision AI service. Please try again.", e);
         }
     }
 
@@ -324,8 +334,8 @@ public class AiServiceImpl implements AiService {
 
             return builder.build();
         } catch (Exception e) {
-            log.error("Failed to map API response: {}", rawText, e);
-            throw new AiServiceException("AI returned an unexpected plan format.", e);
+            log.error("Failed to map AI coach response: {}", rawText, e);
+            throw new AiServiceException("AI returned an unexpected plan format. Please try generating again.", e);
         }
     }
 

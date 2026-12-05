@@ -13,6 +13,7 @@ import com.bulkfit.repository.WorkoutLogRepository;
 import com.bulkfit.service.UserService;
 import com.bulkfit.service.WorkoutService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,8 +63,8 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Transactional(readOnly = true)
     public List<WorkoutLogResponse> getRecentWorkouts(int limit) {
         User user = userService.getCurrentUserEntity();
-        return workoutLogRepository.findTop5ByUserOrderByIdDesc(user).stream()
-                .limit(limit)
+        int safeLimit = Math.min(Math.max(limit, 1), 50);
+        return workoutLogRepository.findByUserOrderByIdDesc(user, PageRequest.of(0, safeLimit)).stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }

@@ -149,6 +149,15 @@ export default function DietPage() {
     };
   }, [stream]);
 
+  // Revoke object URL whenever preview changes or component unmounts
+  useEffect(() => {
+    return () => {
+      if (imagePreview) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
+
   const handleLogFood = async (e) => {
     e.preventDefault();
     setError("");
@@ -163,6 +172,7 @@ export default function DietPage() {
       });
       setSelectedFood(null);
       setQuantity(100);
+      setCache("dashboard", null);
       await loadSummary();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to log food");
@@ -175,6 +185,7 @@ export default function DietPage() {
     setError("");
     try {
       await dietApi.deleteLog(id);
+      setCache("dashboard", null);
       await loadSummary();
     } catch (err) {
       setError("Failed to delete meal. Please try again.");
@@ -307,6 +318,7 @@ export default function DietPage() {
         })
       );
 
+      setCache("dashboard", null);
       await loadSummary();
       setSuccessMsg(`Awesome! Added ${Math.round(totalAddedCals)} calories to your ${mealType.toLowerCase()}. 🔥`);
       setScannedResult(null);

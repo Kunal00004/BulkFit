@@ -40,6 +40,9 @@ function WorkoutRow({ log }) {
       </div>
       <p className="text-sm font-semibold text-slate-300">
         {log.sets} × {log.reps}
+        {log.weightKg > 0 ? (
+          <span className="text-emerald-400 ml-1.5">@ {log.weightKg}kg</span>
+        ) : null}
       </p>
     </div>
   );

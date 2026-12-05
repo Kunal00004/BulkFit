@@ -1,15 +1,13 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-// Yahan humne 'Brain' icon add kar diya hai
-import { LayoutDashboard, Utensils, Dumbbell, LogOut, Flame, Brain } from "lucide-react"; 
+import { LayoutDashboard, Utensils, Dumbbell, LogOut, Flame, Brain } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 
-// Yahan array mein naya 'AI Coach' ka route add ho gaya hai
 const navItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/diet", label: "Diet Logger", icon: Utensils },
   { to: "/workout", label: "Workout Logger", icon: Dumbbell },
-  { to: "/coach", label: "AI Coach", icon: Brain }, 
+  { to: "/coach", label: "AI Coach", icon: Brain },
 ];
 
 export default function Navbar() {
@@ -45,7 +43,7 @@ export default function Navbar() {
                 }`
               }
             >
-              <Icon className="w-4.5 h-4.5" size={18} />
+              <Icon size={18} />
               {label}
             </NavLink>
           ))}
@@ -58,7 +56,7 @@ export default function Navbar() {
           </div>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-crimson-400 text-red-400 hover:bg-red-500/10 hover:text-red-400 transition-all duration-300"
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-all duration-300"
           >
             <LogOut size={18} />
             Log Out

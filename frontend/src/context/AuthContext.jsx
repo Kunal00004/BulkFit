@@ -4,13 +4,20 @@ import { clearCache } from "../utils/cache";
 
 const AuthContext = createContext(null);
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
+function getStoredUser() {
+  try {
     const stored = localStorage.getItem("bulkfit_user");
     return stored ? JSON.parse(stored) : null;
-  });
+  } catch {
+    localStorage.removeItem("bulkfit_user");
+    return null;
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(getStoredUser);
   const [token, setToken] = useState(() => localStorage.getItem("bulkfit_token"));
-  const [isLoading] = useState(false); // Blocking loading screen hata di
+  const [isLoading] = useState(false);
 
   const persistSession = (authResponse) => {
     const { token: newToken, user: newUser } = authResponse;
@@ -53,7 +60,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     if (token) {
-      refreshUser(); // Background me silently sync hoga
+      refreshUser();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

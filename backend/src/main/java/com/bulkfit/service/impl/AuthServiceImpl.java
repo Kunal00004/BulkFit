@@ -1,6 +1,9 @@
 package com.bulkfit.service.impl;
 
-import com.bulkfit.dto.*;
+import com.bulkfit.dto.AuthResponse;
+import com.bulkfit.dto.LoginRequest;
+import com.bulkfit.dto.RegisterRequest;
+import com.bulkfit.dto.UserResponse;
 import com.bulkfit.entity.User;
 import com.bulkfit.exception.DuplicateResourceException;
 import com.bulkfit.repository.UserRepository;
@@ -34,18 +37,17 @@ public class AuthServiceImpl implements AuthService {
             throw new DuplicateResourceException("An account with this email already exists");
         }
 
-        // Updated Builder with General Fields
         User user = User.builder()
                 .fullName(request.getFullName())
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .age(request.getAge())
-                .gender(request.getGender()) // Added
-                .activityLevel(request.getActivityLevel()) // Added
+                .gender(request.getGender())
+                .activityLevel(request.getActivityLevel())
                 .heightCm(request.getHeightCm())
                 .currentWeightKg(request.getCurrentWeightKg())
                 .targetWeightKg(request.getTargetWeightKg())
-                .role("ROLE_USER") // Fixed Role
+                .role("ROLE_USER")
                 .build();
 
         User saved = userRepository.save(user);
@@ -81,6 +83,8 @@ public class AuthServiceImpl implements AuthService {
                 .fullName(user.getFullName())
                 .email(user.getEmail())
                 .age(user.getAge())
+                .gender(user.getGender())
+                .activityLevel(user.getActivityLevel())
                 .heightCm(user.getHeightCm())
                 .currentWeightKg(user.getCurrentWeightKg())
                 .targetWeightKg(user.getTargetWeightKg())

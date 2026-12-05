@@ -24,7 +24,6 @@ C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\ExerciseResponse.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\FindOrCreateExerciseRequest.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\FindOrCreateFoodRequest.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\FoodItemResponse.java
-C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\FoodScanResponse.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\LoginRequest.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\MultiFoodScanResponse.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\RegisterRequest.java
@@ -35,7 +34,6 @@ C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\WaterLogResponse.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\WeightUpdateRequest.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\WorkoutLogRequest.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\WorkoutLogResponse.java
-C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\dto\WorkoutSetEntry.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\entity\AiPlan.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\entity\DietLog.java
 C:\Users\hp\BulkFit\backend\src\main\java\com\bulkfit\entity\Exercise.java

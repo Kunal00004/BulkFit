@@ -10,9 +10,6 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Spring Security adapter around the User entity.
- */
 @Getter
 public class UserPrincipal implements UserDetails {
 
@@ -26,7 +23,7 @@ public class UserPrincipal implements UserDetails {
     private final Collection<? extends GrantedAuthority> authorities;
 
     public UserPrincipal(Long id, String email, String fullName, String password,
-                          Collection<? extends GrantedAuthority> authorities) {
+                         Collection<? extends GrantedAuthority> authorities) {
         this.id = id;
         this.email = email;
         this.fullName = fullName;
@@ -35,9 +32,12 @@ public class UserPrincipal implements UserDetails {
     }
 
     public static UserPrincipal build(User user) {
-        List<GrantedAuthority> authorities = List.of(
-                new SimpleGrantedAuthority("ROLE_" + user.getRole())
-        );
+        String rawRole = (user.getRole() == null || user.getRole().isBlank())
+                ? "ROLE_USER"
+                : user.getRole().trim();
+        String authority = rawRole.startsWith("ROLE_") ? rawRole : "ROLE_" + rawRole;
+
+        List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(authority));
         return new UserPrincipal(
                 user.getId(),
                 user.getEmail(),
