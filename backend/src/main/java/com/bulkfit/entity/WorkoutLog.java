@@ -8,7 +8,7 @@ import java.time.LocalDate;
 @Entity
 @Table(name = "workout_logs")
 @Getter
-@Setter // @Data hata diya to prevent Lazy loading crashes
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -31,6 +31,9 @@ public class WorkoutLog {
 
     @Column(nullable = false)
     private Integer reps;
+
+    @Column(name = "weight_kg")
+    private Double weightKg;
 
     @Column(name = "log_date", nullable = false)
     private LocalDate logDate;

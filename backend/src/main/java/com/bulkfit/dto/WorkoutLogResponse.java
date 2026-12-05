@@ -16,5 +16,6 @@ public class WorkoutLogResponse {
     private ExerciseResponse exercise;
     private Integer sets;
     private Integer reps;
+    private Double weightKg;
     private LocalDate logDate;
 }

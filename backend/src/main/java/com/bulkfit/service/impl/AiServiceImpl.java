@@ -146,12 +146,9 @@ public class AiServiceImpl implements AiService {
                 Act as an expert fitness coach for BulkFit, helping underweight users gain muscle mass.
 
                 Client profile:
-- Weight: %.1f kg | Height: %.1f cm | Age: %d
-
-- Goal: %s | Diet: %s | Workout Style: %s
-
-- Daily Target: %.0f kcal | %.0f g protein
-
+                - Weight: %.1f kg | Height: %.1f cm | Age: %d
+                - Goal: %s | Diet: %s | Workout Style: %s
+                - Daily Target: %.0f kcal | %.0f g protein
 
                 Create a 7-day workout routine and meal plan in EXACTLY this JSON shape:
                 {
@@ -159,13 +156,17 @@ public class AiServiceImpl implements AiService {
                   "dailyCalorieTarget": number,
                   "dailyProteinTargetGrams": number,
                   "weeklyWorkoutPlan": [
-                    { "day": "Monday", "focus": "string", "exercises": ["string"], "restDay": boolean }
+                    { "day": "Monday", "focus": "string", "exercises": ["Push-Ups - 4x12", "Pike Push-Ups - 3x10"], "restDay": boolean }
                   ],
                   "weeklyMealPlan": [
                     { "day": "Monday", "meals": [ { "mealType": "Breakfast", "description": "string", "estimatedCalories": number } ] }
                   ]
                 }
-                Must contain exactly 7 entries per array. Keep meal descriptions short.
+                Rules:
+                - Must contain exactly 7 entries per array (Monday to Sunday).
+                - Format EVERY exercise string strictly as "Exercise Name - SETSxREPS" (e.g. "Dumbbell Shoulder Press - 4x10", "Push-Ups - 3x15").
+                - For rest days, set restDay to true and exercises to an empty array [].
+                - Keep meal descriptions short.
                 """,
                 user.getCurrentWeightKg(), user.getHeightCm(), user.getAge(),
                 request.getGoal(), request.getDietPreference(), request.getWorkoutStyle(),

@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface ExerciseService {
     List<ExerciseResponse> getAllExercises();
+    ExerciseResponse findOrCreateExercise(String name, String targetMuscle, String difficultyLevel);
 }

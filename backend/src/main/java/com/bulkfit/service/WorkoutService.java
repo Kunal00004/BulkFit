@@ -9,5 +9,6 @@ public interface WorkoutService {
     WorkoutLogResponse logWorkout(WorkoutLogRequest request);
     List<WorkoutLogResponse> logWorkoutBatch(List<WorkoutLogRequest> requests);
     List<WorkoutLogResponse> getRecentWorkouts(int limit);
+    List<WorkoutLogResponse> getTodayWorkouts();
     void deleteWorkoutLog(Long id);
 }

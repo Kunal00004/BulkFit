@@ -1,12 +1,12 @@
 package com.bulkfit.controller;
 
 import com.bulkfit.dto.ExerciseResponse;
+import com.bulkfit.dto.FindOrCreateExerciseRequest;
 import com.bulkfit.service.ExerciseService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -20,5 +20,14 @@ public class ExerciseController {
     @GetMapping
     public ResponseEntity<List<ExerciseResponse>> getAll() {
         return ResponseEntity.ok(exerciseService.getAllExercises());
+    }
+
+    @PostMapping("/find-or-create")
+    public ResponseEntity<ExerciseResponse> findOrCreate(@Valid @RequestBody FindOrCreateExerciseRequest request) {
+        return ResponseEntity.ok(exerciseService.findOrCreateExercise(
+                request.getName(),
+                request.getTargetMuscle(),
+                request.getDifficultyLevel()
+        ));
     }
 }

@@ -23,7 +23,6 @@ public class WorkoutController {
         return ResponseEntity.status(HttpStatus.CREATED).body(workoutService.logWorkout(request));
     }
 
-    /** Supports the dynamic multi-set-row form: submit a batch of set/rep rows in one call. */
     @PostMapping("/logs/batch")
     public ResponseEntity<List<WorkoutLogResponse>> logWorkoutBatch(
             @Valid @RequestBody List<WorkoutLogRequest> requests) {
@@ -33,6 +32,11 @@ public class WorkoutController {
     @GetMapping("/logs/recent")
     public ResponseEntity<List<WorkoutLogResponse>> getRecent(@RequestParam(defaultValue = "5") int limit) {
         return ResponseEntity.ok(workoutService.getRecentWorkouts(limit));
+    }
+
+    @GetMapping("/logs/today")
+    public ResponseEntity<List<WorkoutLogResponse>> getToday() {
+        return ResponseEntity.ok(workoutService.getTodayWorkouts());
     }
 
     @DeleteMapping("/logs/{id}")

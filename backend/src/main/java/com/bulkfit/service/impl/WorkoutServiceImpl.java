@@ -41,6 +41,7 @@ public class WorkoutServiceImpl implements WorkoutService {
                 .exercise(exercise)
                 .sets(request.getSets())
                 .reps(request.getReps())
+                .weightKg(request.getWeightKg())
                 .logDate(request.getLogDate() != null ? request.getLogDate() : LocalDate.now())
                 .build();
 
@@ -58,11 +59,20 @@ public class WorkoutServiceImpl implements WorkoutService {
     }
 
     @Override
-    @Transactional(readOnly = true) // Yeh zaroori tha lazily load karne ke liye!
+    @Transactional(readOnly = true)
     public List<WorkoutLogResponse> getRecentWorkouts(int limit) {
         User user = userService.getCurrentUserEntity();
         return workoutLogRepository.findTop5ByUserOrderByIdDesc(user).stream()
                 .limit(limit)
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<WorkoutLogResponse> getTodayWorkouts() {
+        User user = userService.getCurrentUserEntity();
+        return workoutLogRepository.findByUserAndLogDateOrderByIdDesc(user, LocalDate.now()).stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -90,6 +100,7 @@ public class WorkoutServiceImpl implements WorkoutService {
                         .build())
                 .sets(log.getSets())
                 .reps(log.getReps())
+                .weightKg(log.getWeightKg())
                 .logDate(log.getLogDate())
                 .build();
     }
