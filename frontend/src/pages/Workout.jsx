@@ -12,10 +12,13 @@ import {
   ArrowRight,
   Moon,
   Loader2,
-  Eye,
+  PlayCircle,
   EyeOff,
   FastForward,
   CheckCircle2,
+  Flame,
+  Trophy,
+  X,
 } from "lucide-react";
 import { workoutApi, aiApi } from "../api/services";
 import { getCache, setCache } from "../utils/cache";
@@ -57,7 +60,9 @@ function getTodayDayIndex(weeklyPlan) {
   if (!weeklyPlan?.length) return 0;
   const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
   const todayName = dayNames[new Date().getDay()];
-  const idx = weeklyPlan.findIndex((d) => String(d.day || "").toLowerCase().startsWith(todayName.slice(0, 3)));
+  const idx = weeklyPlan.findIndex((d) =>
+    String(d.day || "").toLowerCase().startsWith(todayName.slice(0, 3))
+  );
   return idx >= 0 ? idx : 0;
 }
 
@@ -142,7 +147,7 @@ export default function WorkoutPage() {
   const [planSetsByEx, setPlanSetsByEx] = useState({});
   const [openDemos, setOpenDemos] = useState({});
   const [busyKey, setBusyKey] = useState(null);
-  const [restTimer, setRestTimer] = useState(null); // { exKey, setIdx, remaining, total }
+  const [restTimer, setRestTimer] = useState(null);
   const resolvedExerciseIdsRef = useRef({});
 
   // Quick Log State
@@ -201,7 +206,6 @@ export default function WorkoutPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Seed resolved ID cache from loaded exercises
   useEffect(() => {
     exercises.forEach((ex) => {
       resolvedExerciseIdsRef.current[normalizeExerciseName(ex.name)] = ex.id;
@@ -210,6 +214,7 @@ export default function WorkoutPage() {
 
   const weeklyPlan = useMemo(() => plan?.weeklyWorkoutPlan || [], [plan]);
   const activeDay = weeklyPlan[selectedDayIdx] || null;
+  const todayPlanIdx = useMemo(() => getTodayDayIndex(weeklyPlan), [weeklyPlan]);
 
   const parsedExercises = useMemo(() => {
     if (!activeDay || activeDay.restDay || !activeDay.exercises?.length) return [];
@@ -219,7 +224,6 @@ export default function WorkoutPage() {
     }));
   }, [activeDay, selectedDayIdx]);
 
-  // Build interactive set rows when activeDay or todayLogs change
   useEffect(() => {
     if (!parsedExercises.length) return;
 
@@ -269,7 +273,6 @@ export default function WorkoutPage() {
     });
   }, [parsedExercises, todayLogs]);
 
-  // Countdown tick for Rest Timer
   useEffect(() => {
     if (!restTimer) return;
     if (restTimer.remaining <= 0) {
@@ -326,7 +329,6 @@ export default function WorkoutPage() {
     setBusyKey(actionKey);
 
     try {
-      // Uncheck -> delete log from DB
       if (row.completed && row.logId) {
         await workoutApi.deleteLog(row.logId);
         const updatedToday = todayLogs.filter((l) => l.id !== row.logId);
@@ -343,7 +345,6 @@ export default function WorkoutPage() {
         return;
       }
 
-      // Check -> validate & save to DB
       const parsedReps = Number(row.reps);
       if (!parsedReps || parsedReps <= 0) {
         setError("Please enter valid reps before completing a set.");
@@ -361,7 +362,6 @@ export default function WorkoutPage() {
         });
         exerciseId = createdEx.id;
         resolvedExerciseIdsRef.current[normName] = exerciseId;
-        // Keep Quick Log dropdown synced
         setExercises((prev) => {
           const exists = prev.some((e) => e.id === createdEx.id);
           const nextList = exists ? prev : [...prev, createdEx];
@@ -387,7 +387,6 @@ export default function WorkoutPage() {
       setCache("recent_workouts", updatedRecent);
       setCache("dashboard", null);
 
-      // Start Auto Rest Timer below this set
       setRestTimer({
         exKey: ex.key,
         setIdx,
@@ -454,17 +453,40 @@ export default function WorkoutPage() {
     }
   };
 
-  // Compute day completion stats
+  // Session stats
   const dayStats = useMemo(() => {
     let total = 0;
     let done = 0;
+    let totalReps = 0;
+    let totalVolume = 0;
     parsedExercises.forEach((ex) => {
       const list = planSetsByEx[ex.key] || [];
       total += list.length || ex.targetSets;
-      done += list.filter((s) => s.completed).length;
+      list.forEach((s) => {
+        if (s.completed) {
+          done += 1;
+          const reps = Number(s.reps) || 0;
+          const wt = Number(s.weightKg) || 0;
+          totalReps += reps;
+          totalVolume += reps * wt;
+        }
+      });
     });
-    return { total, done, percent: total > 0 ? Math.round((done / total) * 100) : 0 };
+    return {
+      total,
+      done,
+      totalReps,
+      totalVolume: Math.round(totalVolume),
+      percent: total > 0 ? Math.round((done / total) * 100) : 0,
+    };
   }, [parsedExercises, planSetsByEx]);
+
+  // Circular SVG Ring Geometry
+  const ringSize = 74;
+  const ringStroke = 6.5;
+  const ringRadius = (ringSize - ringStroke) / 2;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (dayStats.percent / 100) * ringCircumference;
 
   if (loading) {
     return (
@@ -478,19 +500,26 @@ export default function WorkoutPage() {
     <div className="space-y-6 animate-fade-in">
       {/* Header + Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Workout Logger</h1>
-          <p className="text-slate-500 text-sm mt-1">
-            Follow your AI routine set-by-set or quick-log any exercise.
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shadow-glow flex-shrink-0">
+            <Dumbbell size={21} />
+          </div>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Workout Logger</h1>
+            <p className="text-slate-400 text-xs sm:text-sm mt-0.5">
+              Track every rep, rest smart, and push progressive overload.
+            </p>
+          </div>
         </div>
 
-        <div className="flex bg-slate-900/70 rounded-xl p-1 border border-slate-800 w-full sm:w-auto">
+        <div className="flex bg-slate-900/80 rounded-2xl p-1 border border-slate-800 w-full sm:w-auto shadow-inner">
           <button
             type="button"
             onClick={() => setActiveTab("plan")}
-            className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
-              activeTab === "plan" ? "bg-emerald-500 text-slate-950 shadow-sm" : "text-slate-400 hover:text-slate-200"
+            className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === "plan"
+                ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 shadow-glow"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Sparkles size={15} />
@@ -499,8 +528,10 @@ export default function WorkoutPage() {
           <button
             type="button"
             onClick={() => setActiveTab("quick")}
-            className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
-              activeTab === "quick" ? "bg-emerald-500 text-slate-950 shadow-sm" : "text-slate-400 hover:text-slate-200"
+            className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === "quick"
+                ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 shadow-glow"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Dumbbell size={15} />
@@ -517,10 +548,10 @@ export default function WorkoutPage() {
 
       {/* ==================== TAB 1: INTERACTIVE MY PLAN ==================== */}
       {activeTab === "plan" && (
-        <>
+        <div className="max-w-4xl space-y-5">
           {!weeklyPlan.length ? (
-            <div className="glass-card p-10 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto">
+            <div className="relative overflow-hidden rounded-2xl border border-slate-700/80 bg-gradient-to-br from-slate-800/70 via-slate-900/80 to-emerald-950/40 p-10 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto shadow-glow">
                 <Sparkles size={26} />
               </div>
               <div>
@@ -549,11 +580,12 @@ export default function WorkoutPage() {
               </div>
             </div>
           ) : (
-            <div className="space-y-5">
+            <>
               {/* Mon - Sun Day Pills */}
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {weeklyPlan.map((day, idx) => {
                   const isSelected = idx === selectedDayIdx;
+                  const isToday = idx === todayPlanIdx;
                   const shortDay = String(day.day || `Day ${idx + 1}`).slice(0, 3);
                   return (
                     <button
@@ -563,10 +595,10 @@ export default function WorkoutPage() {
                         setSelectedDayIdx(idx);
                         setRestTimer(null);
                       }}
-                      className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all flex items-center gap-1.5 flex-shrink-0 ${
+                      className={`relative px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all flex items-center gap-1.5 flex-shrink-0 ${
                         isSelected
-                          ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-glow"
-                          : "bg-slate-900/60 text-slate-400 border-slate-800 hover:border-slate-600 hover:text-slate-200"
+                          ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 border-emerald-300 shadow-glow scale-[1.02]"
+                          : "bg-slate-900/70 text-slate-400 border-slate-800 hover:border-slate-600 hover:text-slate-100"
                       }`}
                     >
                       {shortDay}
@@ -576,314 +608,447 @@ export default function WorkoutPage() {
                           className={isSelected ? "text-slate-900" : "text-slate-500"}
                         />
                       )}
+                      {isToday && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isSelected ? "bg-slate-950" : "bg-emerald-400"
+                          }`}
+                          title="Today"
+                        />
+                      )}
                     </button>
                   );
                 })}
               </div>
 
-              {/* Active Day Summary Card */}
+              {/* Hero Day Summary Card with Ambient Glow & Circular Ring */}
               {activeDay && (
-                <div className="glass-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg sm:text-xl font-bold text-slate-100">{activeDay.day}</h2>
-                      {dayStats.total > 0 && dayStats.done === dayStats.total && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                          <CheckCircle2 size={12} /> Complete
-                        </span>
+                <div
+                  className={`relative overflow-hidden rounded-2xl border p-5 sm:p-6 backdrop-blur-md shadow-xl transition-all duration-300 ${
+                    dayStats.total > 0 && dayStats.done === dayStats.total
+                      ? "bg-gradient-to-br from-slate-800/80 via-slate-900/85 to-emerald-950/70 border-emerald-500/50 shadow-glow"
+                      : "bg-gradient-to-br from-slate-800/75 via-slate-900/85 to-teal-950/40 border-slate-700/80"
+                  }`}
+                >
+                  <div className="pointer-events-none absolute -top-14 -right-14 w-44 h-44 rounded-full bg-emerald-400/15 blur-3xl" />
+
+                  <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                    <div className="space-y-3">
+                      <div>
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-50 tracking-tight">
+                            {activeDay.day}
+                          </h2>
+                          {selectedDayIdx === todayPlanIdx && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                              Today
+                            </span>
+                          )}
+                          {dayStats.total > 0 && dayStats.done === dayStats.total && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950">
+                              <Trophy size={12} /> Session Crushed!
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-400 mt-1">{activeDay.focus}</p>
+                      </div>
+
+                      {!activeDay.restDay && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center gap-1.5 text-xs">
+                            <Dumbbell size={13} className="text-emerald-400" />
+                            <span className="font-bold text-slate-100">{parsedExercises.length}</span>
+                            <span className="text-slate-400">exercises</span>
+                          </div>
+                          <div className="px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center gap-1.5 text-xs">
+                            <CheckCircle2 size={13} className="text-emerald-400" />
+                            <span className="font-bold text-slate-100">
+                              {dayStats.done}/{dayStats.total}
+                            </span>
+                            <span className="text-slate-400">sets</span>
+                          </div>
+                          <div className="px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center gap-1.5 text-xs">
+                            <Flame size={13} className="text-amber-400" />
+                            <span className="font-bold text-slate-100">{dayStats.totalReps}</span>
+                            <span className="text-slate-400">reps</span>
+                          </div>
+                          {dayStats.totalVolume > 0 && (
+                            <div className="px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center gap-1.5 text-xs">
+                              <span className="font-bold text-emerald-400">
+                                {dayStats.totalVolume.toLocaleString()} kg
+                              </span>
+                              <span className="text-slate-400">volume</span>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-400 mt-0.5">{activeDay.focus}</p>
-                  </div>
 
-                  {!activeDay.restDay && dayStats.total > 0 && (
-                    <div className="w-full sm:w-56 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">Session progress</span>
-                        <span className="font-semibold text-emerald-400">
-                          {dayStats.done} / {dayStats.total} sets ({dayStats.percent}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    {/* Circular Progress Ring */}
+                    {!activeDay.restDay && dayStats.total > 0 && (
+                      <div className="flex items-center gap-4 self-start sm:self-center">
                         <div
-                          className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                          style={{ width: `${dayStats.percent}%` }}
-                        />
+                          className="relative flex-shrink-0"
+                          style={{ width: ringSize, height: ringSize }}
+                        >
+                          <svg width={ringSize} height={ringSize} className="-rotate-90">
+                            <defs>
+                              <linearGradient id="workoutRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stopColor="#34D399" />
+                                <stop offset="100%" stopColor="#14B8A6" />
+                              </linearGradient>
+                            </defs>
+                            <circle
+                              cx={ringSize / 2}
+                              cy={ringSize / 2}
+                              r={ringRadius}
+                              fill="none"
+                              stroke="rgba(148, 163, 184, 0.15)"
+                              strokeWidth={ringStroke}
+                            />
+                            <circle
+                              cx={ringSize / 2}
+                              cy={ringSize / 2}
+                              r={ringRadius}
+                              fill="none"
+                              stroke="url(#workoutRingGrad)"
+                              strokeWidth={ringStroke}
+                              strokeLinecap="round"
+                              strokeDasharray={ringCircumference}
+                              strokeDashoffset={ringOffset}
+                              className="transition-all duration-700 ease-out"
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-base font-extrabold text-slate-50 leading-none">
+                              {dayStats.percent}%
+                            </span>
+                            <span className="text-[9px] uppercase tracking-wider text-slate-400 mt-0.5">
+                              done
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
 
               {/* Rest Day State OR Exercise Cards */}
               {activeDay?.restDay || !parsedExercises.length ? (
-                <div className="glass-card p-10 text-center space-y-3">
-                  <div className="w-14 h-14 rounded-2xl bg-slate-800/80 text-emerald-400 flex items-center justify-center mx-auto">
+                <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-800/50 to-slate-900/70 p-10 text-center space-y-3">
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
                     <Moon size={26} />
                   </div>
-                  <h3 className="text-base font-semibold text-slate-100">Active Recovery & Rest Day</h3>
-                  <p className="text-xs sm:text-sm text-slate-400 max-w-sm mx-auto">
-                    Muscles grow while you recover. Hit your calorie & protein goals today, stay
+                  <h3 className="text-base font-bold text-slate-100">Active Recovery & Rest Day</h3>
+                  <p className="text-xs sm:text-sm text-slate-400 max-w-sm mx-auto leading-relaxed">
+                    Muscles grow while you recover. Hit your calorie & protein surplus today, stay
                     hydrated, and stretch lightly.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {parsedExercises.map((ex) => {
+                  {parsedExercises.map((ex, exIdx) => {
                     const setRows = planSetsByEx[ex.key] || [];
                     const completedCount = setRows.filter((s) => s.completed).length;
+                    const cardPercent =
+                      setRows.length > 0 ? Math.round((completedCount / setRows.length) * 100) : 0;
                     const allDone = setRows.length > 0 && completedCount === setRows.length;
                     const isDemoOpen = !!openDemos[ex.key];
 
                     return (
                       <div
                         key={ex.key}
-                        className={`glass-card p-5 transition-all ${
-                          allDone ? "border-emerald-500/40" : ""
+                        className={`relative overflow-hidden rounded-2xl border backdrop-blur-md shadow-xl transition-all duration-300 ${
+                          allDone
+                            ? "bg-gradient-to-br from-slate-800/65 via-slate-900/80 to-emerald-950/45 border-emerald-500/45 shadow-glow"
+                            : "bg-slate-800/40 border-slate-700/80 hover:border-slate-600"
                         }`}
                       >
-                        {/* Exercise Card Header */}
-                        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-base sm:text-lg font-bold text-slate-100">
-                                {ex.name}
-                              </h3>
-                              <span
-                                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                        {/* Top Slim Progress Strip */}
+                        <div className="w-full h-1 bg-slate-900/90">
+                          <div
+                            className={`h-full transition-all duration-500 ${
+                              allDone
+                                ? "bg-gradient-to-r from-emerald-400 to-teal-300"
+                                : "bg-gradient-to-r from-emerald-500 to-teal-500"
+                            }`}
+                            style={{ width: `${cardPercent}%` }}
+                          />
+                        </div>
+
+                        <div className="p-4 sm:p-6">
+                          {/* Exercise Card Header */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold flex-shrink-0 border transition-colors ${
                                   allDone
-                                    ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
-                                    : "bg-slate-900/70 border-slate-700 text-slate-400"
+                                    ? "bg-emerald-500 text-slate-950 border-emerald-400"
+                                    : "bg-slate-900/80 text-emerald-400 border-slate-700/80"
                                 }`}
                               >
-                                {completedCount}/{setRows.length} sets
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              Target: {ex.targetSets} sets × {ex.repLabel} reps
-                            </p>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenDemos((prev) => ({ ...prev, [ex.key]: !prev[ex.key] }))
-                            }
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all ${
-                              isDemoOpen
-                                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                                : "bg-slate-900/70 border-slate-700 text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300"
-                            }`}
-                          >
-                            {isDemoOpen ? <EyeOff size={14} /> : <Eye size={14} />}
-                            {isDemoOpen ? "Hide Demo" : "Watch Demo"}
-                          </button>
-                        </div>
-
-                        {/* Collapsible Inline Demo Viewer */}
-                        {isDemoOpen && (
-                          <ExerciseDemoViewer
-                            exerciseName={ex.name}
-                            onClose={() => setOpenDemos((prev) => ({ ...prev, [ex.key]: false }))}
-                          />
-                        )}
-
-                        {/* Table Header */}
-                        <div className="grid grid-cols-12 gap-2 px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          <div className="col-span-2 text-center">Set</div>
-                          <div className="col-span-4 text-center">KG</div>
-                          <div className="col-span-4 text-center">Reps</div>
-                          <div className="col-span-2 text-center">Done</div>
-                        </div>
-
-                        {/* Set Rows */}
-                        <div className="space-y-2">
-                          {setRows.map((row, sIdx) => {
-                            const rowBusy = busyKey === `${ex.key}-${sIdx}`;
-                            const isTimerHere =
-                              restTimer && restTimer.exKey === ex.key && restTimer.setIdx === sIdx;
-
-                            return (
-                              <div key={sIdx} className="space-y-2">
-                                <div
-                                  className={`grid grid-cols-12 gap-2 items-center px-2 py-2 rounded-xl border transition-all ${
-                                    row.completed
-                                      ? "bg-emerald-500/10 border-emerald-500/30"
-                                      : "bg-slate-900/50 border-slate-800"
-                                  }`}
-                                >
-                                  {/* Set Number */}
-                                  <div className="col-span-2 flex items-center justify-center gap-1">
-                                    <span
-                                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${
-                                        row.completed
-                                          ? "bg-emerald-500/20 text-emerald-300"
-                                          : "bg-slate-800 text-slate-400"
-                                      }`}
-                                    >
-                                      {sIdx + 1}
-                                    </span>
-                                  </div>
-
-                                  {/* KG Input */}
-                                  <div className="col-span-4">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step="0.5"
-                                      disabled={row.completed}
-                                      placeholder="BW"
-                                      value={row.weightKg}
-                                      onChange={(e) =>
-                                        updatePlanRowField(ex.key, sIdx, "weightKg", e.target.value)
-                                      }
-                                      className="w-full bg-slate-950/70 border border-slate-700/80 rounded-lg px-2.5 py-2 text-center text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-emerald-500 disabled:opacity-70"
-                                    />
-                                  </div>
-
-                                  {/* Reps Input */}
-                                  <div className="col-span-4">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      disabled={row.completed}
-                                      value={row.reps}
-                                      onChange={(e) =>
-                                        updatePlanRowField(ex.key, sIdx, "reps", e.target.value)
-                                      }
-                                      className="w-full bg-slate-950/70 border border-slate-700/80 rounded-lg px-2.5 py-2 text-center text-sm text-slate-100 focus:outline-none focus:border-emerald-500 disabled:opacity-70"
-                                    />
-                                  </div>
-
-                                  {/* Check / Remove */}
-                                  <div className="col-span-2 flex items-center justify-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={rowBusy}
-                                      onClick={() => togglePlanSetComplete(ex, sIdx)}
-                                      title={row.completed ? "Undo set" : "Complete set"}
-                                      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all active:scale-90 disabled:opacity-50 ${
-                                        row.completed
-                                          ? "bg-emerald-500 text-slate-950 shadow-glow"
-                                          : "bg-slate-800 hover:bg-emerald-500/20 border border-slate-700 hover:border-emerald-500/40 text-slate-400 hover:text-emerald-400"
-                                      }`}
-                                    >
-                                      {rowBusy ? (
-                                        <Loader2 size={15} className="animate-spin" />
-                                      ) : (
-                                        <Check size={16} strokeWidth={2.75} />
-                                      )}
-                                    </button>
-                                    {!row.completed && setRows.length > 1 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => removePlanSet(ex.key, sIdx)}
-                                        title="Remove set"
-                                        className="hidden sm:flex w-7 h-7 rounded-lg items-center justify-center text-slate-600 hover:text-red-400 transition-colors"
-                                      >
-                                        <Minus size={13} />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Inline Auto Rest Timer */}
-                                {isTimerHere && (
-                                  <div className="rounded-xl bg-slate-950/85 border border-emerald-500/35 px-3.5 py-2.5 animate-fade-in">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2">
-                                        <Timer
-                                          size={16}
-                                          className={
-                                            restTimer.remaining > 0
-                                              ? "text-emerald-400 animate-pulse"
-                                              : "text-emerald-300"
-                                          }
-                                        />
-                                        <span className="text-xs font-medium text-slate-400">
-                                          {restTimer.remaining > 0 ? "Rest Timer" : "Rest Complete!"}
-                                        </span>
-                                        <span className="text-sm font-mono font-bold text-emerald-400">
-                                          {formatTimer(restTimer.remaining)}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setRestTimer((t) =>
-                                              t ? { ...t, remaining: Math.max(0, t.remaining - 15) } : null
-                                            )
-                                          }
-                                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 transition-colors"
-                                        >
-                                          -15s
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setRestTimer((t) =>
-                                              t
-                                                ? {
-                                                    ...t,
-                                                    remaining: t.remaining + 15,
-                                                    total: Math.max(t.total, t.remaining + 15),
-                                                  }
-                                                : null
-                                            )
-                                          }
-                                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 transition-colors"
-                                        >
-                                          +15s
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setRestTimer(null)}
-                                          className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300 flex items-center gap-1 transition-colors"
-                                        >
-                                          <FastForward size={11} />
-                                          Skip
-                                        </button>
-                                      </div>
-                                    </div>
-
-                                    <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden mt-2">
-                                      <div
-                                        className="h-full bg-emerald-400 transition-all duration-1000 ease-linear"
-                                        style={{
-                                          width: `${
-                                            restTimer.total > 0
-                                              ? Math.round((restTimer.remaining / restTimer.total) * 100)
-                                              : 0
-                                          }%`,
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
+                                {allDone ? (
+                                  <Check size={18} strokeWidth={3} />
+                                ) : (
+                                  String(exIdx + 1).padStart(2, "0")
                                 )}
                               </div>
-                            );
-                          })}
-                        </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h3 className="text-base sm:text-lg font-bold text-slate-100 truncate">
+                                    {ex.name}
+                                  </h3>
+                                  <span
+                                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                      allDone
+                                        ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                                        : "bg-slate-900/80 border-slate-700 text-slate-400"
+                                    }`}
+                                  >
+                                    {completedCount}/{setRows.length} sets
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-0.5">
+                                  Target:{" "}
+                                  <span className="text-slate-300 font-medium">
+                                    {ex.targetSets} sets × {ex.repLabel} reps
+                                  </span>
+                                </p>
+                              </div>
+                            </div>
 
-                        {/* Add Set Button */}
-                        <button
-                          type="button"
-                          onClick={() => addPlanSet(ex.key, ex.targetReps)}
-                          className="w-full mt-3 flex items-center justify-center gap-1.5 py-2 rounded-xl border border-dashed border-slate-700 text-slate-400 hover:border-emerald-500/40 hover:text-emerald-400 transition-all text-xs font-semibold"
-                        >
-                          <Plus size={14} />
-                          Add Set
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenDemos((prev) => ({ ...prev, [ex.key]: !prev[ex.key] }))
+                              }
+                              className={`px-3.5 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all active:scale-95 ${
+                                isDemoOpen
+                                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                                  : "bg-emerald-500/10 border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-400/50"
+                              }`}
+                            >
+                              {isDemoOpen ? <EyeOff size={15} /> : <PlayCircle size={15} />}
+                              {isDemoOpen ? "Hide Demo" : "Watch Demo"}
+                            </button>
+                          </div>
+
+                          {/* Collapsible Inline Demo Viewer */}
+                          {isDemoOpen && (
+                            <ExerciseDemoViewer
+                              exerciseName={ex.name}
+                              onClose={() =>
+                                setOpenDemos((prev) => ({ ...prev, [ex.key]: false }))
+                              }
+                            />
+                          )}
+
+                          {/* Table Header */}
+                          <div className="grid grid-cols-12 gap-2.5 px-3 pb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                            <div className="col-span-2 text-center">Set</div>
+                            <div className="col-span-4 text-center">Weight (kg)</div>
+                            <div className="col-span-4 text-center">Reps</div>
+                            <div className="col-span-2 text-center">Log</div>
+                          </div>
+
+                          {/* Set Rows */}
+                          <div className="space-y-2">
+                            {setRows.map((row, sIdx) => {
+                              const rowBusy = busyKey === `${ex.key}-${sIdx}`;
+                              const isTimerHere =
+                                restTimer && restTimer.exKey === ex.key && restTimer.setIdx === sIdx;
+
+                              return (
+                                <div key={sIdx} className="space-y-2">
+                                  <div
+                                    className={`group grid grid-cols-12 gap-2.5 items-center px-3 py-2 rounded-xl border transition-all duration-200 ${
+                                      row.completed
+                                        ? "bg-emerald-500/10 border-emerald-500/35"
+                                        : "bg-slate-900/55 border-slate-800/90 hover:border-slate-700"
+                                    }`}
+                                  >
+                                    {/* Set Badge */}
+                                    <div className="col-span-2 flex items-center justify-center">
+                                      <span
+                                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold transition-colors ${
+                                          row.completed
+                                            ? "bg-emerald-500/20 text-emerald-300"
+                                            : "bg-slate-800/90 text-slate-400"
+                                        }`}
+                                      >
+                                        {sIdx + 1}
+                                      </span>
+                                    </div>
+
+                                    {/* KG Input */}
+                                    <div className="col-span-4 flex justify-center">
+                                      <input
+                                        type="number"
+                                        inputMode="decimal"
+                                        min={0}
+                                        step="0.5"
+                                        disabled={row.completed}
+                                        placeholder="BW"
+                                        value={row.weightKg}
+                                        onChange={(e) =>
+                                          updatePlanRowField(
+                                            ex.key,
+                                            sIdx,
+                                            "weightKg",
+                                            e.target.value
+                                          )
+                                        }
+                                        className="w-full max-w-[140px] bg-slate-950/75 border border-slate-700/80 rounded-xl px-3 py-2 text-center text-sm font-semibold text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/35 focus:border-emerald-500 disabled:opacity-70 transition-all"
+                                      />
+                                    </div>
+
+                                    {/* Reps Input */}
+                                    <div className="col-span-4 flex justify-center">
+                                      <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={1}
+                                        disabled={row.completed}
+                                        value={row.reps}
+                                        onChange={(e) =>
+                                          updatePlanRowField(ex.key, sIdx, "reps", e.target.value)
+                                        }
+                                        className="w-full max-w-[140px] bg-slate-950/75 border border-slate-700/80 rounded-xl px-3 py-2 text-center text-sm font-semibold text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/35 focus:border-emerald-500 disabled:opacity-70 transition-all"
+                                      />
+                                    </div>
+
+                                    {/* Check + Subtle Hover Delete */}
+                                    <div className="col-span-2 relative flex items-center justify-center">
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() => togglePlanSetComplete(ex, sIdx)}
+                                        title={row.completed ? "Undo set" : "Complete set"}
+                                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all active:scale-90 disabled:opacity-50 ${
+                                          row.completed
+                                            ? "bg-emerald-500 text-slate-950 shadow-glow"
+                                            : "bg-slate-800/90 hover:bg-emerald-500/20 border border-slate-700 hover:border-emerald-400/60 text-slate-400 hover:text-emerald-300"
+                                        }`}
+                                      >
+                                        {rowBusy ? (
+                                          <Loader2 size={15} className="animate-spin" />
+                                        ) : (
+                                          <Check size={16} strokeWidth={3} />
+                                        )}
+                                      </button>
+
+                                      {!row.completed && setRows.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => removePlanSet(ex.key, sIdx)}
+                                          title="Remove set"
+                                          className="hidden sm:flex absolute right-0 w-6 h-6 rounded-md items-center justify-center text-slate-600 opacity-0 group-hover:opacity-100 hover:text-red-400 hover:bg-red-500/10 transition-all"
+                                        >
+                                          <X size={13} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Sleek Auto Rest Timer */}
+                                  {isTimerHere && (
+                                    <div className="rounded-xl bg-gradient-to-r from-emerald-950/75 via-slate-950/90 to-slate-950/90 border border-emerald-500/40 px-4 py-3 animate-fade-in shadow-lg">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2.5">
+                                          <div className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                                            <Timer
+                                              size={15}
+                                              className={restTimer.remaining > 0 ? "animate-pulse" : ""}
+                                            />
+                                          </div>
+                                          <div>
+                                            <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 leading-none">
+                                              {restTimer.remaining > 0 ? "Rest Timer" : "Time's Up!"}
+                                            </p>
+                                            <p className="text-base font-mono font-extrabold text-emerald-400 leading-tight mt-0.5">
+                                              {formatTimer(restTimer.remaining)}
+                                            </p>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setRestTimer((t) =>
+                                                t ? { ...t, remaining: Math.max(0, t.remaining - 15) } : null
+                                              )
+                                            }
+                                            className="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+                                          >
+                                            -15s
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setRestTimer((t) =>
+                                                t
+                                                  ? {
+                                                      ...t,
+                                                      remaining: t.remaining + 15,
+                                                      total: Math.max(t.total, t.remaining + 15),
+                                                    }
+                                                  : null
+                                              )
+                                            }
+                                            className="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+                                          >
+                                            +15s
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setRestTimer(null)}
+                                            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1 transition-colors"
+                                          >
+                                            <FastForward size={12} />
+                                            Skip
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      <div className="w-full h-1.5 bg-slate-800/90 rounded-full overflow-hidden mt-2.5">
+                                        <div
+                                          className="h-full bg-gradient-to-r from-emerald-400 to-teal-400 transition-all duration-1000 ease-linear"
+                                          style={{
+                                            width: `${
+                                              restTimer.total > 0
+                                                ? Math.round((restTimer.remaining / restTimer.total) * 100)
+                                                : 0
+                                            }%`,
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Add Set Button */}
+                          <button
+                            type="button"
+                            onClick={() => addPlanSet(ex.key, ex.targetReps)}
+                            className="w-full mt-3.5 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900/40 hover:bg-emerald-500/10 border border-dashed border-slate-700/80 hover:border-emerald-500/45 text-slate-400 hover:text-emerald-300 transition-all text-xs font-semibold"
+                          >
+                            <Plus size={14} />
+                            Add Set
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </div>
+            </>
           )}
-        </>
+        </div>
       )}
 
       {/* ==================== TAB 2: QUICK LOG (MANUAL) ==================== */}
@@ -922,6 +1087,7 @@ export default function WorkoutPage() {
                       </div>
                       <input
                         type="number"
+                        inputMode="decimal"
                         min={0}
                         step="0.5"
                         placeholder="KG (BW)"
@@ -931,10 +1097,11 @@ export default function WorkoutPage() {
                       />
                       <input
                         type="number"
+                        inputMode="numeric"
                         min={1}
                         required
                         placeholder="Reps"
-                        className="input-field flex-1"
+                        className="input-field flex-1 text-center"
                         value={row.reps}
                         onChange={(e) => updateManualRow(row._id, "reps", e.target.value)}
                       />
