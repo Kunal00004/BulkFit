@@ -55,6 +55,8 @@ export const aiApi = {
     });
   },
   generatePlan: (data) => api.post("/ai/generate-plan", data),
+  generateWorkoutPlan: (data) => api.post("/ai/generate-workout-plan", data),
+  generateMealPlan: (data) => api.post("/ai/generate-meal-plan", data),
   getMyPlan: () => api.get("/ai/my-plan"),
   deleteMyPlan: () => api.delete("/ai/my-plan"),
 };

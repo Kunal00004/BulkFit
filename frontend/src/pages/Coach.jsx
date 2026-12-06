@@ -174,18 +174,46 @@ export default function CoachPage() {
   const navigate = useNavigate();
   const cachedPlan = getCache("ai_plan");
 
-  const [goal, setGoal] = useState(GOAL_OPTIONS[0]);
-  const [dietPreference, setDietPreference] = useState(DIET_OPTIONS[0]);
-  const [workoutStyle, setWorkoutStyle] = useState(WORKOUT_OPTIONS[0]);
+  const [goal, setGoal] = useState(() =>
+    cachedPlan?.goal && GOAL_OPTIONS.includes(cachedPlan.goal) ? cachedPlan.goal : GOAL_OPTIONS[0]
+  );
+  const [dietPreference, setDietPreference] = useState(() =>
+    cachedPlan?.dietPreference && DIET_OPTIONS.includes(cachedPlan.dietPreference)
+      ? cachedPlan.dietPreference
+      : DIET_OPTIONS[0]
+  );
+  const [workoutStyle, setWorkoutStyle] = useState(() =>
+    cachedPlan?.workoutStyle && WORKOUT_OPTIONS.includes(cachedPlan.workoutStyle)
+      ? cachedPlan.workoutStyle
+      : WORKOUT_OPTIONS[0]
+  );
 
   const [plan, setPlan] = useState(cachedPlan);
-  const [loading, setLoading] = useState(false);
+  const [loadingWorkout, setLoadingWorkout] = useState(false);
+  const [loadingMeal, setLoadingMeal] = useState(false);
   const [isFetching, setIsFetching] = useState(!cachedPlan);
   const [error, setError] = useState("");
 
   const [openWorkoutDay, setOpenWorkoutDay] = useState(0);
-  const [openMealDay, setOpenMealDay] = useState(null);
-  const [activeTab, setActiveTab] = useState("workout");
+  const [openMealDay, setOpenMealDay] = useState(0);
+  const [activeTab, setActiveTab] = useState(() =>
+    !cachedPlan?.weeklyWorkoutPlan?.length && cachedPlan?.weeklyMealPlan?.length
+      ? "meals"
+      : "workout"
+  );
+
+  const syncPreferences = (savedPlan) => {
+    if (!savedPlan) return;
+    if (savedPlan.goal && GOAL_OPTIONS.includes(savedPlan.goal)) {
+      setGoal(savedPlan.goal);
+    }
+    if (savedPlan.dietPreference && DIET_OPTIONS.includes(savedPlan.dietPreference)) {
+      setDietPreference(savedPlan.dietPreference);
+    }
+    if (savedPlan.workoutStyle && WORKOUT_OPTIONS.includes(savedPlan.workoutStyle)) {
+      setWorkoutStyle(savedPlan.workoutStyle);
+    }
+  };
 
   useEffect(() => {
     const fetchSavedPlan = async () => {
@@ -195,6 +223,10 @@ export default function CoachPage() {
           const parsedPlan = typeof data === "string" ? JSON.parse(data) : data;
           setPlan(parsedPlan);
           setCache("ai_plan", parsedPlan);
+          syncPreferences(parsedPlan);
+          if (!parsedPlan.weeklyWorkoutPlan?.length && parsedPlan.weeklyMealPlan?.length) {
+            setActiveTab("meals");
+          }
         } else {
           setPlan(null);
           setCache("ai_plan", null);
@@ -208,16 +240,22 @@ export default function CoachPage() {
     fetchSavedPlan();
   }, []);
 
-  const handleDeletePlan = async () => {
-    if (!window.confirm("Are you sure you want to delete your current plan?")) return;
+  const isBusy = loadingWorkout || loadingMeal || isFetching;
+  const hasWorkout = (plan?.weeklyWorkoutPlan?.length || 0) > 0;
+  const hasMeals = (plan?.weeklyMealPlan?.length || 0) > 0;
+  const hasAnyPlan = hasWorkout || hasMeals;
 
+  const handleDeletePlan = async () => {
+    if (!window.confirm("Are you sure you want to delete your current workout & meal plans?")) return;
+
+    setError("");
     setIsFetching(true);
     try {
       await aiApi.deleteMyPlan();
       setPlan(null);
       setCache("ai_plan", null);
       setOpenWorkoutDay(0);
-      setOpenMealDay(null);
+      setOpenMealDay(0);
     } catch {
       setError("Failed to delete plan. Please try again.");
     } finally {
@@ -225,25 +263,43 @@ export default function CoachPage() {
     }
   };
 
-  const handleGenerate = async (e) => {
-    e.preventDefault();
+  const handleGenerateWorkout = async () => {
     setError("");
-    setLoading(true);
-    setPlan(null);
+    setLoadingWorkout(true);
     try {
-      const { data } = await aiApi.generatePlan({ goal, dietPreference, workoutStyle });
+      const { data } = await aiApi.generateWorkoutPlan({ goal, dietPreference, workoutStyle });
       setPlan(data);
       setCache("ai_plan", data);
+      syncPreferences(data);
       setOpenWorkoutDay(0);
-      setOpenMealDay(null);
       setActiveTab("workout");
     } catch (err) {
       setError(
         err.response?.data?.message ||
-          "Couldn't generate your plan right now. Please try again in a moment."
+          "Couldn't generate your workout plan right now. Please try again in a moment."
       );
     } finally {
-      setLoading(false);
+      setLoadingWorkout(false);
+    }
+  };
+
+  const handleGenerateMeals = async () => {
+    setError("");
+    setLoadingMeal(true);
+    try {
+      const { data } = await aiApi.generateMealPlan({ goal, dietPreference, workoutStyle });
+      setPlan(data);
+      setCache("ai_plan", data);
+      syncPreferences(data);
+      setOpenMealDay(0);
+      setActiveTab("meals");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Couldn't generate your meal plan right now. Please try again in a moment."
+      );
+    } finally {
+      setLoadingMeal(false);
     }
   };
 
@@ -256,7 +312,7 @@ export default function CoachPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">AI Personal Coach</h1>
           <p className="text-slate-500 text-sm mt-0.5">
-            A custom 7-day workout & meal plan, generated for your exact goals.
+            Generate your 7-day workout split and meal plan independently—tailored to your exact gear & diet.
           </p>
         </div>
       </div>
@@ -272,7 +328,7 @@ export default function CoachPage() {
             </div>
           )}
 
-          <form onSubmit={handleGenerate} className="space-y-4">
+          <div className="space-y-4">
             <SelectField
               label="Primary Goal"
               value={goal}
@@ -295,65 +351,110 @@ export default function CoachPage() {
               icon={Dumbbell}
             />
 
-            <button
-              type="submit"
-              disabled={loading || isFetching}
-              className="btn-primary w-full flex items-center justify-center gap-2"
-            >
-              {loading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              {loading ? "Crafting your plan..." : "Generate My Plan"}
-            </button>
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleGenerateWorkout}
+                disabled={isBusy}
+                className="btn-primary w-full flex items-center justify-center gap-2"
+              >
+                {loadingWorkout ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Dumbbell size={16} />
+                )}
+                {loadingWorkout ? "Building 7-day workout..." : "Generate Workout Plan"}
+              </button>
 
-            {plan && (
+              <button
+                type="button"
+                onClick={handleGenerateMeals}
+                disabled={isBusy}
+                className="w-full py-3 px-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 font-semibold text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loadingMeal ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Utensils size={16} />
+                )}
+                {loadingMeal ? "Building 7-day meal plan..." : "Generate Meal Plan"}
+              </button>
+            </div>
+
+            {hasAnyPlan && (
               <button
                 type="button"
                 onClick={handleDeletePlan}
-                disabled={loading || isFetching}
-                className="w-full mt-2 py-2.5 rounded-lg border border-red-500/30 text-red-400 font-semibold text-sm hover:bg-red-500/10 flex items-center justify-center gap-2 transition-all"
+                disabled={isBusy}
+                className="w-full mt-2 py-2.5 rounded-xl border border-red-500/30 text-red-400 font-semibold text-sm hover:bg-red-500/10 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
               >
                 <Trash2 size={16} />
                 Clear Current Plan
               </button>
             )}
-          </form>
+          </div>
 
           <p className="text-xs text-slate-600 mt-4 leading-relaxed">
-            We use your current weight, height, and age from your profile to tailor calorie and
-            protein targets alongside your selections above.
+            Generating a new workout keeps your saved meal plan intact, and vice versa. Calorie and
+            protein targets automatically adapt to your selected goal.
           </p>
         </div>
 
         {/* Plan display area */}
-        <div className="lg:col-span-3">
-          {(loading || isFetching) && (
+        <div className="lg:col-span-3 space-y-4">
+          {(loadingWorkout || loadingMeal) && hasAnyPlan && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex items-center gap-3 text-xs text-emerald-300 animate-fade-in">
+              <Loader2 size={16} className="animate-spin flex-shrink-0" />
+              <span>
+                {loadingWorkout
+                  ? "Crafting a fresh 5–6 exercise/day workout split for your equipment..."
+                  : "Building your customized 7-day meal plan for your calorie & protein targets..."}
+              </span>
+            </div>
+          )}
+
+          {isFetching && !hasAnyPlan && (
+            <div className="glass-card p-10 flex flex-col items-center justify-center text-center gap-3 animate-fade-in">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center">
+                <Brain size={26} className="text-emerald-400 animate-pulse" />
+              </div>
+              <p className="text-sm font-medium text-slate-200">Fetching your saved plan...</p>
+              <p className="text-xs text-slate-500 max-w-xs">
+                Loading your saved workout split and meal plan from the database.
+              </p>
+            </div>
+          )}
+
+          {(loadingWorkout || loadingMeal) && !hasAnyPlan && (
             <div className="glass-card p-10 flex flex-col items-center justify-center text-center gap-3 animate-fade-in">
               <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center">
                 <Brain size={26} className="text-emerald-400 animate-pulse" />
               </div>
               <p className="text-sm font-medium text-slate-200">
-                {loading ? "AI is crafting your perfect plan..." : "Fetching your saved plan..."}
+                {loadingWorkout
+                  ? "AI is crafting your 7-day workout split..."
+                  : "AI is crafting your 7-day meal plan..."}
               </p>
               <p className="text-xs text-slate-500 max-w-xs">
-                {loading
-                  ? "Analyzing your profile and building a personalized 7-day routine. This can take a few seconds."
-                  : "Loading your data from the database."}
+                Analyzing your profile and building a detailed plan. This takes just a few seconds.
               </p>
             </div>
           )}
 
-          {!loading && !isFetching && !plan && (
+          {!isBusy && !hasAnyPlan && (
             <div className="glass-card p-10 flex flex-col items-center justify-center text-center gap-3">
               <div className="w-14 h-14 rounded-2xl bg-slate-800/60 flex items-center justify-center">
                 <Zap size={24} className="text-slate-500" />
               </div>
               <p className="text-sm font-medium text-slate-300">No plan generated yet</p>
               <p className="text-xs text-slate-500 max-w-xs">
-                Fill in your goals on the left and let your AI coach build a personalized plan.
+                Pick your goal, diet, and equipment on the left, then generate your Workout Plan
+                or Meal Plan separately.
               </p>
             </div>
           )}
 
-          {!loading && !isFetching && plan && (
+          {hasAnyPlan && (
             <div className="space-y-4 animate-fade-in">
               {/* Summary card */}
               <div className="glass-card p-5 sm:p-6 hover:shadow-glow">
@@ -366,7 +467,7 @@ export default function CoachPage() {
                     <Flame className="text-emerald-400 flex-shrink-0" size={18} />
                     <div>
                       <p className="text-lg font-bold text-slate-50">
-                        {Math.round(plan.dailyCalorieTarget)}
+                        {Math.round(plan.dailyCalorieTarget || 0)}
                       </p>
                       <p className="text-xs text-slate-500">kcal / day target</p>
                     </div>
@@ -375,7 +476,7 @@ export default function CoachPage() {
                     <Target className="text-emerald-400 flex-shrink-0" size={18} />
                     <div>
                       <p className="text-lg font-bold text-slate-50">
-                        {Math.round(plan.dailyProteinTargetGrams)}g
+                        {Math.round(plan.dailyProteinTargetGrams || 0)}g
                       </p>
                       <p className="text-xs text-slate-500">protein / day target</p>
                     </div>
@@ -386,6 +487,7 @@ export default function CoachPage() {
               {/* Tab switcher */}
               <div className="flex bg-slate-900/60 rounded-xl p-1 border border-slate-800">
                 <button
+                  type="button"
                   onClick={() => setActiveTab("workout")}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300 ${
                     activeTab === "workout" ? "bg-emerald-500 text-slate-900" : "text-slate-400"
@@ -395,6 +497,7 @@ export default function CoachPage() {
                   Workout Split
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveTab("meals")}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300 ${
                     activeTab === "meals" ? "bg-emerald-500 text-slate-900" : "text-slate-400"
@@ -407,43 +510,81 @@ export default function CoachPage() {
 
               {/* Weekly workout accordion */}
               {activeTab === "workout" && (
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => navigate("/workout")}
-                    className="w-full py-3 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-semibold text-sm flex items-center justify-center gap-2 transition-all"
-                  >
-                    <Dumbbell size={16} />
-                    Start Today's Interactive Workout
-                    <ArrowRight size={16} />
-                  </button>
+                hasWorkout ? (
+                  <div className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/workout")}
+                      className="w-full py-3 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-semibold text-sm flex items-center justify-center gap-2 transition-all"
+                    >
+                      <Dumbbell size={16} />
+                      Start Today's Interactive Workout
+                      <ArrowRight size={16} />
+                    </button>
 
-                  <div className="space-y-2">
-                    {plan.weeklyWorkoutPlan?.map((day, idx) => (
-                      <WorkoutDayAccordion
-                        key={idx}
-                        day={day}
-                        isOpen={openWorkoutDay === idx}
-                        onToggle={() => setOpenWorkoutDay(openWorkoutDay === idx ? null : idx)}
-                        onStartDay={() => navigate("/workout", { state: { dayIndex: idx } })}
-                      />
-                    ))}
+                    <div className="space-y-2">
+                      {plan.weeklyWorkoutPlan.map((day, idx) => (
+                        <WorkoutDayAccordion
+                          key={idx}
+                          day={day}
+                          isOpen={openWorkoutDay === idx}
+                          onToggle={() => setOpenWorkoutDay(openWorkoutDay === idx ? null : idx)}
+                          onStartDay={() => navigate("/workout", { state: { dayIndex: idx } })}
+                        />
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="glass-card p-8 flex flex-col items-center justify-center text-center gap-3">
+                    <Dumbbell size={24} className="text-slate-500" />
+                    <p className="text-sm font-medium text-slate-300">No workout split yet</p>
+                    <p className="text-xs text-slate-500 max-w-xs">
+                      Generate a 7-day workout routine with 5–6 exercises per training day.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleGenerateWorkout}
+                      disabled={isBusy}
+                      className="btn-primary text-xs py-2.5 px-4 flex items-center gap-1.5"
+                    >
+                      <Sparkles size={14} />
+                      Generate Workout Plan
+                    </button>
+                  </div>
+                )
               )}
 
               {/* Weekly meal accordion */}
               {activeTab === "meals" && (
-                <div className="space-y-2">
-                  {plan.weeklyMealPlan?.map((day, idx) => (
-                    <MealDayAccordion
-                      key={idx}
-                      day={day}
-                      isOpen={openMealDay === idx}
-                      onToggle={() => setOpenMealDay(openMealDay === idx ? null : idx)}
-                    />
-                  ))}
-                </div>
+                hasMeals ? (
+                  <div className="space-y-2">
+                    {plan.weeklyMealPlan.map((day, idx) => (
+                      <MealDayAccordion
+                        key={idx}
+                        day={day}
+                        isOpen={openMealDay === idx}
+                        onToggle={() => setOpenMealDay(openMealDay === idx ? null : idx)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="glass-card p-8 flex flex-col items-center justify-center text-center gap-3">
+                    <Utensils size={24} className="text-slate-500" />
+                    <p className="text-sm font-medium text-slate-300">No meal plan yet</p>
+                    <p className="text-xs text-slate-500 max-w-xs">
+                      Generate a 7-day meal plan matched to your calorie, protein, and diet targets.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleGenerateMeals}
+                      disabled={isBusy}
+                      className="btn-primary text-xs py-2.5 px-4 flex items-center gap-1.5"
+                    >
+                      <Sparkles size={14} />
+                      Generate Meal Plan
+                    </button>
+                  </div>
+                )
               )}
             </div>
           )}
