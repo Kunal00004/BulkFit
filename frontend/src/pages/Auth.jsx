@@ -89,7 +89,8 @@ export default function AuthPage() {
     registerForm.password.length >= 8 &&
     registerForm.age !== "" &&
     registerForm.heightCm !== "" &&
-    registerForm.currentWeightKg !== "";
+    registerForm.currentWeightKg !== "" &&
+    registerForm.targetWeightKg !== "";
 
   return (
     <div className="min-h-screen flex bg-base">

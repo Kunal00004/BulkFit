@@ -34,7 +34,10 @@ export default function App() {
         path="/" 
         element={<Navigate to={isAuthenticated ? "/dashboard" : "/auth"} replace />} 
       />
-      <Route path="/auth" element={<AuthPage />} />
+      <Route
+        path="/auth"
+        element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <AuthPage />}
+      />
 
       {/* Private/Protected Routes (Clean Structure with Navbar/Sidebar) */}
       <Route element={<ProtectedLayout />}>
