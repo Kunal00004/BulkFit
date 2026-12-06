@@ -22,7 +22,7 @@ export default function Navbar() {
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden md:flex flex-col w-64 min-h-screen border-r border-slate-800 bg-slate-900/60 backdrop-blur-md px-4 py-6 sticky top-0">
+      <aside className="hidden md:flex flex-col w-64 h-screen flex-shrink-0 border-r border-slate-800 bg-slate-900/60 backdrop-blur-md px-4 py-6 sticky top-0 self-start overflow-y-auto">
         <div className="flex items-center gap-2 px-2 mb-10">
           <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center shadow-glow">
             <Flame className="w-5 h-5 text-slate-900" strokeWidth={2.5} />

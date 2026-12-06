@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { Weight, Target, Flame, Utensils, Dumbbell, TrendingUp } from "lucide-react";
-import { dashboardApi } from "../api/services";
+import { Weight, Target, Flame, Utensils, Dumbbell, TrendingUp, Pencil, Check, X, Loader2 } from "lucide-react";
+import { dashboardApi, userApi } from "../api/services";
 import { useAuth } from "../context/AuthContext.jsx";
 import MetricCard from "../components/MetricCard.jsx";
 import WaterIntakeCard from "../components/WaterIntakeCard.jsx";
@@ -49,29 +49,64 @@ function WorkoutRow({ log }) {
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const cachedDashboard = getCache("dashboard");
   const [data, setData] = useState(cachedDashboard);
   const [loading, setLoading] = useState(!cachedDashboard);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const { data: dashboard } = await dashboardApi.getDashboard();
-        setData(dashboard);
-        setCache("dashboard", dashboard);
-      } catch (err) {
-        if (!cachedDashboard) {
-          setError("Couldn't load your dashboard. Please try refreshing.");
-        }
-      } finally {
-        setLoading(false);
+  // Weight edit state
+  const [editingWeight, setEditingWeight] = useState(false);
+  const [weightInput, setWeightInput] = useState("");
+  const [savingWeight, setSavingWeight] = useState(false);
+  const [weightError, setWeightError] = useState("");
+
+  const loadDashboard = async (showFallbackError = false) => {
+    try {
+      const { data: dashboard } = await dashboardApi.getDashboard();
+      setData(dashboard);
+      setCache("dashboard", dashboard);
+    } catch (err) {
+      if (showFallbackError) {
+        setError("Couldn't load your dashboard. Please try refreshing.");
       }
-    };
-    load();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboard(!cachedDashboard);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const startEditingWeight = () => {
+    setWeightInput(String(data?.currentWeightKg ?? ""));
+    setWeightError("");
+    setEditingWeight(true);
+  };
+
+  const handleSaveWeight = async (e) => {
+    e.preventDefault();
+    const parsed = Number(weightInput);
+    if (!parsed || Number.isNaN(parsed) || parsed < 25 || parsed > 250) {
+      setWeightError("Enter a valid weight (25–250 kg)");
+      return;
+    }
+
+    setWeightError("");
+    setSavingWeight(true);
+    try {
+      await userApi.updateWeight(parsed);
+      setCache("diet_summary", null);
+      await Promise.all([loadDashboard(false), refreshUser()]);
+      setEditingWeight(false);
+    } catch (err) {
+      setWeightError(err.response?.data?.message || "Failed to update weight");
+    } finally {
+      setSavingWeight(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -104,14 +139,83 @@ export default function DashboardPage() {
 
       {/* Top row: 3 metric cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <MetricCard
-          icon={Weight}
-          label="Current Weight"
-          value={data.currentWeightKg}
-          unit="kg"
-          sublabel={`${data.weightToGoKg > 0 ? "+" : ""}${data.weightToGoKg}kg to target`}
-          tone="slate"
-        />
+        {/* Editable Current Weight Card */}
+        <div className="glass-card p-5 sm:p-6 hover:border-slate-600">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 mb-1.5">
+                <p className="label-text mb-0">Current Weight</p>
+                {!editingWeight && (
+                  <button
+                    type="button"
+                    onClick={startEditingWeight}
+                    title="Update current weight"
+                    className="p-1 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                )}
+              </div>
+
+              {editingWeight ? (
+                <form onSubmit={handleSaveWeight} className="space-y-2 animate-fade-in">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={25}
+                      max={250}
+                      autoFocus
+                      value={weightInput}
+                      onChange={(e) => setWeightInput(e.target.value)}
+                      className="w-24 bg-slate-900/80 border border-emerald-500/50 rounded-lg px-2.5 py-1.5 text-lg font-bold text-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                    <span className="text-sm text-slate-400 font-medium">kg</span>
+                    <button
+                      type="submit"
+                      disabled={savingWeight}
+                      title="Save weight"
+                      className="p-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors disabled:opacity-50"
+                    >
+                      {savingWeight ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingWeight}
+                      onClick={() => {
+                        setEditingWeight(false);
+                        setWeightError("");
+                      }}
+                      title="Cancel"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  {weightError && <p className="text-[11px] text-red-400">{weightError}</p>}
+                </form>
+              ) : (
+                <>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-bold text-slate-50 tracking-tight">
+                      {data.currentWeightKg}
+                    </span>
+                    <span className="text-sm text-slate-400 font-medium">kg</span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1.5">
+                    {data.weightToGoKg > 0 ? "+" : ""}
+                    {data.weightToGoKg}kg to target
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-300 bg-slate-700/40 flex-shrink-0">
+              <Weight size={20} />
+            </div>
+          </div>
+        </div>
+
         <MetricCard
           icon={Target}
           label="Target Weight"
