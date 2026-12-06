@@ -6,8 +6,6 @@ import com.bulkfit.dto.WaterLogRequest;
 import com.bulkfit.dto.WaterLogResponse;
 import com.bulkfit.entity.User;
 import com.bulkfit.entity.WaterLog;
-import com.bulkfit.exception.BadRequestException;
-import com.bulkfit.exception.ResourceNotFoundException;
 import com.bulkfit.repository.UserRepository;
 import com.bulkfit.repository.WaterLogRepository;
 import com.bulkfit.service.UserService;
@@ -67,16 +65,8 @@ public class WaterServiceImpl implements WaterService {
     @Transactional
     public DailyWaterSummaryResponse deleteWaterLog(Long id) {
         User user = userService.getCurrentUserEntity();
-        WaterLog log = waterLogRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Water log not found"));
-
-        if (!log.getUser().getId().equals(user.getId())) {
-            throw new BadRequestException("You do not have permission to delete this water log");
-        }
-
-        LocalDate logDate = log.getLogDate();
-        waterLogRepository.delete(log);
-        return buildSummary(user, logDate);
+        waterLogRepository.deleteByIdAndUserId(id, user.getId());
+        return buildSummary(user, LocalDate.now());
     }
 
     private DailyWaterSummaryResponse buildSummary(User user, LocalDate targetDate) {

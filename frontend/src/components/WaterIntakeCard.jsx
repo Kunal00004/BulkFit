@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { getCache, setCache } from "../utils/cache";
 import {
   Droplets,
@@ -16,6 +16,23 @@ import { waterApi } from "../api/services";
 const QUICK_AMOUNTS = [250, 300, 400, 500];
 const TARGET_PRESETS = [2500, 3000, 3500, 4000];
 
+function recomputeWaterSummary(prev, nextLogs, overrideGoalMl) {
+  const goalMl = overrideGoalMl ?? prev?.goalMl ?? 3000;
+  const totalMl = nextLogs.reduce((sum, l) => sum + (Number(l.amountMl) || 0), 0);
+  const remainingMl = Math.max(0, goalMl - totalMl);
+  const percentage = goalMl > 0 ? Math.min(100, Math.round((totalMl * 100) / goalMl)) : 0;
+
+  return {
+    ...prev,
+    totalMl,
+    goalMl,
+    remainingMl,
+    percentage,
+    goalMet: totalMl >= goalMl,
+    logs: nextLogs,
+  };
+}
+
 export default function WaterIntakeCard() {
   const cachedWater = getCache("water_summary");
   const [summary, setSummary] = useState(
@@ -30,7 +47,13 @@ export default function WaterIntakeCard() {
   );
   const [loading, setLoading] = useState(!cachedWater);
   const [busyAmount, setBusyAmount] = useState(null);
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
   const [error, setError] = useState("");
+
+  // Synchronous locks to block rapid double-taps in 0ms
+  const addingRef = useRef(false);
+  const deletingIdsRef = useRef(new Set());
+  const savingGoalRef = useRef(false);
 
   // Custom Add state
   const [showCustom, setShowCustom] = useState(false);
@@ -38,7 +61,7 @@ export default function WaterIntakeCard() {
 
   // Goal Settings state
   const [showGoalEditor, setShowGoalEditor] = useState(false);
-  const [goalInput, setGoalInput] = useState("3000");
+  const [goalInput, setGoalInput] = useState(() => String(cachedWater?.goalMl || 3000));
   const [savingGoal, setSavingGoal] = useState(false);
 
   // History toggle
@@ -50,8 +73,10 @@ export default function WaterIntakeCard() {
       setSummary(data);
       setCache("water_summary", data);
       setGoalInput(String(data.goalMl));
-    } catch (err) {
-      setError("Couldn't load hydration data.");
+    } catch {
+      if (!cachedWater) {
+        setError("Couldn't load hydration data.");
+      }
     } finally {
       setLoading(false);
     }
@@ -59,63 +84,122 @@ export default function WaterIntakeCard() {
 
   useEffect(() => {
     loadWater();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const isAnyBusy = busyAmount !== null || deletingIds.size > 0 || savingGoal;
+
   const handleAddWater = async (amount) => {
+    if (addingRef.current || deletingIdsRef.current.size > 0) return;
+
     const parsed = Number(amount);
     if (!parsed || parsed < 10 || parsed > 5000) {
       setError("Enter a valid amount between 10 and 5000 ml.");
       return;
     }
 
+    addingRef.current = true;
     setError("");
     setBusyAmount(parsed);
+
+    const previousSummary = summary;
+    const tempLog = {
+      id: -Date.now(),
+      amountMl: parsed,
+      logDate: new Date().toISOString().slice(0, 10),
+      loggedAt: new Date().toISOString(),
+    };
+
+    // Optimistic 0ms update
+    const optimistic = recomputeWaterSummary(previousSummary, [
+      tempLog,
+      ...(previousSummary.logs || []),
+    ]);
+    setSummary(optimistic);
+    setCache("water_summary", optimistic);
+    setCustomMl("");
+    setShowCustom(false);
+
     try {
       const { data } = await waterApi.logWater(parsed);
       setSummary(data);
       setCache("water_summary", data);
-      setCustomMl("");
-      setShowCustom(false);
     } catch (err) {
+      setSummary(previousSummary);
+      setCache("water_summary", previousSummary);
       setError(err.response?.data?.message || "Failed to log water intake.");
     } finally {
+      addingRef.current = false;
       setBusyAmount(null);
     }
   };
 
   const handleSaveGoal = async (e) => {
     e.preventDefault();
+    if (savingGoalRef.current) return;
+
     const parsed = Number(goalInput);
     if (!parsed || parsed < 500 || parsed > 10000) {
       setError("Target must be between 500 ml and 10000 ml.");
       return;
     }
 
+    savingGoalRef.current = true;
     setError("");
     setSavingGoal(true);
+
+    const previousSummary = summary;
+    const optimistic = recomputeWaterSummary(previousSummary, previousSummary.logs || [], parsed);
+    setSummary(optimistic);
+    setCache("water_summary", optimistic);
+    setShowGoalEditor(false);
+
     try {
       const { data } = await waterApi.updateGoal(parsed);
       setSummary(data);
       setCache("water_summary", data);
-      setShowGoalEditor(false);
+      setGoalInput(String(data.goalMl));
     } catch (err) {
+      setSummary(previousSummary);
+      setCache("water_summary", previousSummary);
+      setShowGoalEditor(true);
       setError(err.response?.data?.message || "Failed to update water target.");
     } finally {
+      savingGoalRef.current = false;
       setSavingGoal(false);
     }
   };
 
   const handleDeleteLog = async (id) => {
+    if (id == null || id < 0 || addingRef.current || deletingIdsRef.current.has(id)) return;
+
+    deletingIdsRef.current.add(id);
+    setDeletingIds(new Set(deletingIdsRef.current));
     setError("");
-    setBusyAmount("delete");
+
+    const previousSummary = summary;
+    const nextLogs = (previousSummary.logs || []).filter((l) => l.id !== id);
+    const optimistic = recomputeWaterSummary(previousSummary, nextLogs);
+
+    // Optimistic 0ms delete
+    setSummary(optimistic);
+    setCache("water_summary", optimistic);
+
     try {
       const { data } = await waterApi.deleteLog(id);
-      setSummary(data);
-      setCache("water_summary", data);
+      if (deletingIdsRef.current.size === 1) {
+        setSummary(data);
+        setCache("water_summary", data);
+      }
     } catch (err) {
-      setError("Failed to remove water entry.");
+      if (err.response?.status !== 404) {
+        setSummary(previousSummary);
+        setCache("water_summary", previousSummary);
+        setError("Failed to remove water entry.");
+      }
     } finally {
-      setBusyAmount(null);
+      deletingIdsRef.current.delete(id);
+      setDeletingIds(new Set(deletingIdsRef.current));
     }
   };
 
@@ -134,6 +218,8 @@ export default function WaterIntakeCard() {
   const strokeDashoffset = circumference - (clampedPercent / 100) * circumference;
 
   const isGoalMet = summary.goalMet;
+  const latestLog = summary.logs?.[0];
+  const canUndoLatest = Boolean(latestLog && latestLog.id > 0 && !isAnyBusy);
 
   return (
     <div
@@ -173,13 +259,13 @@ export default function WaterIntakeCard() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {summary.logs?.length > 0 && (
+          {latestLog && (
             <button
               type="button"
-              onClick={() => handleDeleteLog(summary.logs[0].id)}
-              disabled={busyAmount !== null}
-              title={`Undo last (+${summary.logs[0].amountMl}ml)`}
-              className="p-2 rounded-xl bg-slate-900/60 border border-slate-700/70 text-slate-400 hover:text-sky-300 hover:border-sky-500/40 transition-all disabled:opacity-40"
+              onClick={() => handleDeleteLog(latestLog.id)}
+              disabled={!canUndoLatest}
+              title={`Undo last (+${latestLog.amountMl}ml)`}
+              className="p-2 rounded-xl bg-slate-900/60 border border-slate-700/70 text-slate-400 hover:text-sky-300 hover:border-sky-500/40 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <RotateCcw size={15} />
             </button>
@@ -339,7 +425,11 @@ export default function WaterIntakeCard() {
               </div>
 
               <div className="flex items-center justify-between text-[11px]">
-                <span className={isGoalMet ? "text-emerald-400 font-semibold" : "text-sky-400 font-semibold"}>
+                <span
+                  className={
+                    isGoalMet ? "text-emerald-400 font-semibold" : "text-sky-400 font-semibold"
+                  }
+                >
                   {clampedPercent}% hydrated
                 </span>
                 <span className="text-slate-500">
@@ -357,9 +447,9 @@ export default function WaterIntakeCard() {
                 <button
                   key={amount}
                   type="button"
-                  disabled={busyAmount !== null}
+                  disabled={isAnyBusy}
                   onClick={() => handleAddWater(amount)}
-                  className="py-2.5 px-3 rounded-xl bg-slate-900/75 hover:bg-sky-500/20 border border-slate-700/80 hover:border-sky-400/60 text-slate-100 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50"
+                  className="py-2.5 px-3 rounded-xl bg-slate-900/75 hover:bg-sky-500/20 border border-slate-700/80 hover:border-sky-400/60 text-slate-100 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isAdding ? (
                     <Loader2 size={14} className="animate-spin text-sky-400" />
@@ -376,12 +466,13 @@ export default function WaterIntakeCard() {
           {!showCustom ? (
             <button
               type="button"
+              disabled={isAnyBusy}
               onClick={() => {
                 setShowCustom(true);
                 setShowGoalEditor(false);
                 setError("");
               }}
-              className="relative w-full mt-2 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 hover:border-sky-400/60 text-sky-300 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-[0.99]"
+              className="relative w-full mt-2 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 hover:border-sky-400/60 text-sky-300 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-[0.99] disabled:opacity-50"
             >
               <Plus size={15} />
               Custom
@@ -399,6 +490,7 @@ export default function WaterIntakeCard() {
                 autoFocus
                 min={10}
                 max={5000}
+                disabled={isAnyBusy}
                 placeholder="Enter ml (e.g. 600)"
                 value={customMl}
                 onChange={(e) => setCustomMl(e.target.value)}
@@ -406,7 +498,7 @@ export default function WaterIntakeCard() {
               />
               <button
                 type="submit"
-                disabled={busyAmount !== null || !customMl}
+                disabled={isAnyBusy || !customMl}
                 className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition-all disabled:opacity-50"
               >
                 Add
@@ -441,26 +533,34 @@ export default function WaterIntakeCard() {
 
               {showLogs && (
                 <div className="mt-2 space-y-1.5 max-h-36 overflow-y-auto pr-1 animate-fade-in">
-                  {summary.logs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800/80 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Droplets size={12} className="text-sky-400" />
-                        <span className="font-semibold text-slate-200">+{log.amountMl} ml</span>
-                        <span className="text-slate-500">{formatTime(log.loggedAt)}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLog(log.id)}
-                        disabled={busyAmount !== null}
-                        className="text-slate-500 hover:text-red-400 p-1 transition-colors"
+                  {summary.logs.map((log) => {
+                    const isDeleting = deletingIds.has(log.id);
+                    const isTemp = log.id < 0;
+                    return (
+                      <div
+                        key={log.id}
+                        className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800/80 text-xs"
                       >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-2">
+                          <Droplets size={12} className="text-sky-400" />
+                          <span className="font-semibold text-slate-200">+{log.amountMl} ml</span>
+                          <span className="text-slate-500">{formatTime(log.loggedAt)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLog(log.id)}
+                          disabled={isDeleting || isTemp || busyAmount !== null}
+                          className="text-slate-500 hover:text-red-400 p-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {isDeleting ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Trash2 size={13} />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
