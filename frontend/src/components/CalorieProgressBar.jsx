@@ -1,7 +1,14 @@
 import React from "react";
 import { Flame, TrendingUp } from "lucide-react";
 
-export default function CalorieProgressBar({ consumed = 0, goal = 1, surplusOrDeficit = 0, goalMet = false }) {
+export default function CalorieProgressBar({
+  consumed = 0,
+  goal = 1,
+  surplusOrDeficit = 0,
+  goalMet = false,
+  proteinConsumed = 0,
+  proteinGoal = 0,
+}) {
   const percent = Math.min(100, Math.max(0, (consumed / goal) * 100));
   const barColor = goalMet ? "bg-emerald-500" : percent > 75 ? "bg-emerald-500/80" : "bg-slate-500";
 
@@ -44,8 +51,20 @@ export default function CalorieProgressBar({ consumed = 0, goal = 1, surplusOrDe
         />
       </div>
 
-      <div className="flex justify-between mt-2">
-        <span className="text-xs text-slate-500">0 kcal</span>
+      <div className="flex justify-between items-center mt-2 gap-2">
+        <span className="text-xs text-slate-400">
+          {proteinGoal > 0 ? (
+            <>
+              Protein:{" "}
+              <span className="font-semibold text-emerald-400">
+                {Math.round(proteinConsumed)}g
+              </span>{" "}
+              / {Math.round(proteinGoal)}g
+            </>
+          ) : (
+            `${Math.round(consumed).toLocaleString()} kcal logged`
+          )}
+        </span>
         <span className={`text-xs font-medium ${goalMet ? "text-emerald-400" : "text-slate-500"}`}>
           {goalMet ? "Surplus hit — great work 💪" : `${Math.round(percent)}% of goal`}
         </span>

@@ -1,11 +1,84 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
-import { Search, Plus, Trash2, Utensils, ChevronDown, Camera, Loader2, Sparkles, CheckCircle2, Minus, Flame, Beef, Wheat, Droplet, Info, ScanLine, X, Image as ImageIcon } from "lucide-react";
+import {
+  Search,
+  Plus,
+  Trash2,
+  Utensils,
+  ChevronDown,
+  Camera,
+  Loader2,
+  Sparkles,
+  CheckCircle2,
+  Minus,
+  Flame,
+  Beef,
+  Wheat,
+  Droplet,
+  Info,
+  ScanLine,
+  X,
+  Image as ImageIcon,
+} from "lucide-react";
 import { dietApi, aiApi } from "../api/services";
 import CalorieProgressBar from "../components/CalorieProgressBar.jsx";
 import WaterIntakeCard from "../components/WaterIntakeCard.jsx";
 import { getCache, setCache } from "../utils/cache";
 
 const MEAL_TYPES = ["BREAKFAST", "LUNCH", "SNACKS", "DINNER"];
+
+async function compressImageFile(file, maxDimension = 1024, quality = 0.78) {
+  if (!file || !file.type?.startsWith("image/")) return file;
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const { width, height } = img;
+
+      // Agar image already chhoti hai toh bina quality lose kiye bhej do
+      if (width <= maxDimension && height <= maxDimension && file.size <= 350 * 1024) {
+        resolve(file);
+        return;
+      }
+
+      const scale = Math.min(1, maxDimension / Math.max(width, height));
+      const targetW = Math.round(width * scale);
+      const targetH = Math.round(height * scale);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const baseName = file.name ? file.name.replace(/\.[^.]+$/, "") : "food-scan";
+          resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        quality
+      );
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+
+    img.src = objectUrl;
+  });
+}
 
 function FoodSearchDropdown({ onSelect, selectedFood }) {
   const [query, setQuery] = useState("");
@@ -52,7 +125,10 @@ function FoodSearchDropdown({ onSelect, selectedFood }) {
         <span className={selectedFood ? "text-slate-100" : "text-slate-500"}>
           {selectedFood ? selectedFood.name : "Search for a food item..."}
         </span>
-        <ChevronDown size={16} className={`text-slate-500 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
+        <ChevronDown
+          size={16}
+          className={`text-slate-500 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+        />
       </button>
 
       {open && (
@@ -266,7 +342,8 @@ export default function DietPage() {
     }, 400);
 
     try {
-      const { data: scan } = await aiApi.scanFood(file);
+      const compressedFile = await compressImageFile(file);
+      const { data: scan } = await aiApi.scanFood(compressedFile);
       clearInterval(progressInterval);
       setScanProgress(100);
 
@@ -320,7 +397,9 @@ export default function DietPage() {
 
       setCache("dashboard", null);
       await loadSummary();
-      setSuccessMsg(`Awesome! Added ${Math.round(totalAddedCals)} calories to your ${mealType.toLowerCase()}. 🔥`);
+      setSuccessMsg(
+        `Awesome! Added ${Math.round(totalAddedCals)} calories to your ${mealType.toLowerCase()}. 🔥`
+      );
       setScannedResult(null);
     } catch (err) {
       setError("Failed to log one or more scanned items.");
@@ -364,7 +443,13 @@ export default function DietPage() {
       {/* CUSTOM CAMERA MODAL UI */}
       {showCameraModal && (
         <div className="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center animate-fade-in">
-          <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="absolute inset-0 w-full h-full object-cover"
+          />
 
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none px-6">
             <div className="w-full max-w-sm aspect-square border-2 border-white/40 rounded-3xl relative shadow-[0_0_0_9999px_rgba(0,0,0,0.6)]">
@@ -380,15 +465,24 @@ export default function DietPage() {
           </p>
 
           <div className="absolute bottom-0 w-full p-8 pb-12 flex justify-between items-center bg-gradient-to-t from-black via-black/80 to-transparent z-10">
-            <button onClick={() => galleryInputRef.current?.click()} className="p-4 bg-slate-800/80 rounded-full text-white hover:bg-slate-700 transition-colors">
+            <button
+              onClick={() => galleryInputRef.current?.click()}
+              className="p-4 bg-slate-800/80 rounded-full text-white hover:bg-slate-700 transition-colors"
+            >
               <ImageIcon size={24} />
             </button>
 
-            <button onClick={capturePhoto} className="w-20 h-20 bg-white/20 rounded-full p-1.5 flex items-center justify-center transition-transform active:scale-90">
+            <button
+              onClick={capturePhoto}
+              className="w-20 h-20 bg-white/20 rounded-full p-1.5 flex items-center justify-center transition-transform active:scale-90"
+            >
               <div className="w-full h-full bg-white rounded-full"></div>
             </button>
 
-            <button onClick={closeCamera} className="p-4 bg-slate-800/80 rounded-full text-white hover:bg-slate-700 transition-colors">
+            <button
+              onClick={closeCamera}
+              className="p-4 bg-slate-800/80 rounded-full text-white hover:bg-slate-700 transition-colors"
+            >
               <X size={24} />
             </button>
           </div>
@@ -398,13 +492,21 @@ export default function DietPage() {
       )}
 
       {/* Hidden Gallery Input */}
-      <input ref={galleryInputRef} type="file" accept="image/*" className="hidden" onChange={handleGallerySelect} />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleGallerySelect}
+      />
 
       {/* LASER SCAN OVERLAY */}
       {scanning && (
         <div className="fixed inset-0 z-[110] bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-4 animate-fade-in">
           <div className="relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden border-2 border-slate-700 shadow-2xl mb-8 bg-slate-900">
-            {imagePreview && <img src={imagePreview} alt="scanning" className="w-full h-full object-cover opacity-60" />}
+            {imagePreview && (
+              <img src={imagePreview} alt="scanning" className="w-full h-full object-cover opacity-60" />
+            )}
             <div
               className="absolute left-0 w-full h-[3px] bg-emerald-400 shadow-[0_0_25px_8px_rgba(52,211,119,0.7)] transition-all duration-300 ease-linear flex items-center justify-center"
               style={{ top: `${scanProgress}%` }}
@@ -418,7 +520,11 @@ export default function DietPage() {
           </div>
           <h2 className="text-4xl font-black text-slate-100 mb-2">{scanProgress}%</h2>
           <p className="text-sm text-emerald-400 font-medium tracking-wide">
-            {scanProgress < 30 ? "Extracting image data..." : scanProgress < 70 ? "Identifying ingredients via AI..." : "Calculating accurate macros..."}
+            {scanProgress < 30
+              ? "Extracting image data..."
+              : scanProgress < 70
+              ? "Identifying ingredients via AI..."
+              : "Calculating accurate macros..."}
           </p>
         </div>
       )}
@@ -434,7 +540,9 @@ export default function DietPage() {
               <h3 className="text-lg font-bold text-slate-100 mb-1">Meal Logged!</h3>
               <p className="text-sm text-slate-400">{successMsg}</p>
             </div>
-            <button onClick={() => setSuccessMsg("")} className="btn-primary w-full py-3">View Progress</button>
+            <button onClick={() => setSuccessMsg("")} className="btn-primary w-full py-3">
+              View Progress
+            </button>
           </div>
         </div>
       )}
@@ -449,12 +557,18 @@ export default function DietPage() {
         goal={summary.calorieGoal}
         surplusOrDeficit={summary.surplusOrDeficit}
         goalMet={summary.goalMet}
+        proteinConsumed={summary.proteinConsumed}
+        proteinGoal={summary.proteinGoal}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* LEFT COLUMN: LOGGING AREA */}
         <div className="lg:col-span-2 space-y-4">
-          {error && <div className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs">{error}</div>}
+          {error && (
+            <div className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
+              {error}
+            </div>
+          )}
 
           {scannedResult ? (
             <div className="glass-card p-5 border border-emerald-500/40 bg-slate-900/90 shadow-2xl animate-fade-in space-y-5">
@@ -465,10 +579,17 @@ export default function DietPage() {
                   </h2>
                   <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 w-fit">
                     <CheckCircle2 size={12} className="text-emerald-400" />
-                    <span className="text-[10px] text-emerald-300 font-bold tracking-widest uppercase">Trained on 10,000+ foods</span>
+                    <span className="text-[10px] text-emerald-300 font-bold tracking-widest uppercase">
+                      Trained on 10,000+ foods
+                    </span>
                   </div>
                 </div>
-                <button onClick={() => setScannedResult(null)} className="p-1.5 rounded-full bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors">✕</button>
+                <button
+                  onClick={() => setScannedResult(null)}
+                  className="p-1.5 rounded-full bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+                >
+                  ✕
+                </button>
               </div>
 
               {activeScannedItems.length === 0 ? (
@@ -476,8 +597,12 @@ export default function DietPage() {
                   <div className="w-12 h-12 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-2">
                     <Info size={24} className="text-slate-400" />
                   </div>
-                  <p className="text-sm text-slate-300 font-medium">Couldn't identify the food clearly.</p>
-                  <p className="text-xs text-slate-500">Please try again with a better lit or closer photo.</p>
+                  <p className="text-sm text-slate-300 font-medium">
+                    Couldn't identify the food clearly.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Please try again with a better lit or closer photo.
+                  </p>
                 </div>
               ) : (
                 <>
@@ -506,16 +631,38 @@ export default function DietPage() {
 
                   <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1 custom-scrollbar">
                     {activeScannedItems.map((item, idx) => (
-                      <div key={idx} className="flex flex-col bg-slate-800/40 hover:bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/50 transition-colors">
+                      <div
+                        key={idx}
+                        className="flex flex-col bg-slate-800/40 hover:bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/50 transition-colors"
+                      >
                         <div className="flex justify-between items-start mb-3">
-                          <span className="text-sm font-semibold text-slate-100">{item.foodName}</span>
-                          <button onClick={() => removeScannedItem(idx)} className="text-slate-500 hover:text-red-400 p-1 bg-slate-900/50 rounded-md"><Trash2 size={14} /></button>
+                          <span className="text-sm font-semibold text-slate-100">
+                            {item.foodName}
+                          </span>
+                          <button
+                            onClick={() => removeScannedItem(idx)}
+                            className="text-slate-500 hover:text-red-400 p-1 bg-slate-900/50 rounded-md"
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </div>
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2 bg-slate-950/80 rounded-lg p-1 border border-slate-800">
-                            <button onClick={() => updateScannedItemWeight(idx, -10)} className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"><Minus size={14} /></button>
-                            <span className="text-xs font-mono font-medium w-12 text-center text-slate-200">{item.estimatedWeightGrams}g</span>
-                            <button onClick={() => updateScannedItemWeight(idx, 10)} className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"><Plus size={14} /></button>
+                            <button
+                              onClick={() => updateScannedItemWeight(idx, -10)}
+                              className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span className="text-xs font-mono font-medium w-12 text-center text-slate-200">
+                              {item.estimatedWeightGrams}g
+                            </span>
+                            <button
+                              onClick={() => updateScannedItemWeight(idx, 10)}
+                              className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+                            >
+                              <Plus size={14} />
+                            </button>
                           </div>
                           <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md">
                             {Math.round((item.caloriesPer100g * item.estimatedWeightGrams) / 100)} kcal
@@ -550,8 +697,14 @@ export default function DietPage() {
                       onClick={handleLogScannedBatch}
                       className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all transform active:scale-[0.98]"
                     >
-                      {submitting ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />}
-                      {submitting ? "Logging your gains..." : `Log ${activeScannedItems.length} items (${Math.round(totals.cals)} kcal)`}
+                      {submitting ? (
+                        <Loader2 size={18} className="animate-spin" />
+                      ) : (
+                        <Plus size={18} />
+                      )}
+                      {submitting
+                        ? "Logging your gains..."
+                        : `Log ${activeScannedItems.length} items (${Math.round(totals.cals)} kcal)`}
                     </button>
                   </div>
                 </>
@@ -571,14 +724,24 @@ export default function DietPage() {
                     title="Scan food with AI"
                     className="w-[46px] h-[46px] rounded-xl bg-slate-900/60 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/15 hover:border-emerald-400 hover:shadow-[0_0_15px_rgba(16,185,129,0.2)] flex items-center justify-center transition-all group relative overflow-hidden"
                   >
-                    <Camera size={20} className="group-hover:scale-110 transition-transform relative z-10" />
+                    <Camera
+                      size={20}
+                      className="group-hover:scale-110 transition-transform relative z-10"
+                    />
                     <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-emerald-400/20 to-transparent opacity-0 group-hover:opacity-100 transform translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-500"></div>
                   </button>
                 </div>
 
                 <div>
                   <label className="label-text">Quantity (grams)</label>
-                  <input type="number" min={1} required className="input-field" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    className="input-field"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                  />
                 </div>
 
                 <div>
@@ -601,7 +764,11 @@ export default function DietPage() {
                   </div>
                 </div>
 
-                <button type="submit" disabled={submitting} className="btn-primary w-full flex items-center justify-center gap-2">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn-primary w-full flex items-center justify-center gap-2"
+                >
                   <Plus size={16} /> {submitting ? "Logging..." : "Log Meal"}
                 </button>
               </form>
@@ -621,7 +788,10 @@ export default function DietPage() {
           {summary?.logs?.length ? (
             <div className="space-y-2">
               {summary.logs.map((log) => (
-                <div key={log.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/40 border border-slate-800 hover:border-slate-700 transition-colors">
+                <div
+                  key={log.id}
+                  className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/40 border border-slate-800 hover:border-slate-700 transition-colors"
+                >
                   <div>
                     <p className="text-sm font-medium text-slate-200">{log.foodItem.name}</p>
                     <p className="text-xs text-slate-500 capitalize mt-0.5">
@@ -630,10 +800,17 @@ export default function DietPage() {
                   </div>
                   <div className="flex items-center gap-5">
                     <div className="text-right">
-                      <p className="text-sm font-bold text-emerald-400">{Math.round(log.calories)} kcal</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">{Math.round(log.protein)}g protein</p>
+                      <p className="text-sm font-bold text-emerald-400">
+                        {Math.round(log.calories)} kcal
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        {Math.round(log.protein)}g protein
+                      </p>
                     </div>
-                    <button onClick={() => handleDelete(log.id)} className="text-slate-500 hover:text-red-400 p-1.5 hover:bg-slate-800 rounded-lg transition-colors">
+                    <button
+                      onClick={() => handleDelete(log.id)}
+                      className="text-slate-500 hover:text-red-400 p-1.5 hover:bg-slate-800 rounded-lg transition-colors"
+                    >
                       <Trash2 size={16} />
                     </button>
                   </div>
@@ -646,7 +823,9 @@ export default function DietPage() {
                 <Utensils size={24} className="text-slate-500" />
               </div>
               <p className="text-sm font-medium text-slate-300">No meals logged today</p>
-              <p className="text-xs text-slate-500 max-w-[200px]">Scan a photo or search for food to start fueling your bulk!</p>
+              <p className="text-xs text-slate-500 max-w-[200px]">
+                Scan a photo or search for food to start fueling your bulk!
+              </p>
             </div>
           )}
         </div>
