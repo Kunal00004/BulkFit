@@ -53,8 +53,11 @@ export function AuthProvider({ children }) {
       setUser(data);
       localStorage.setItem("bulkfit_user", JSON.stringify(data));
     } catch (err) {
-      console.error("Session expired or invalid.", err);
-      logout();
+      if (err.response?.status === 401) {
+        logout();
+      } else {
+        console.warn("Could not refresh profile (network/server busy):", err.message);
+      }
     }
   }, [logout]);
 

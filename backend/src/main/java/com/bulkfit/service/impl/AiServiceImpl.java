@@ -130,9 +130,7 @@ public class AiServiceImpl implements AiService {
                 )
         );
 
-        String rawText = callGeminiWithFallback(GEMINI_VISION_MODELS, geminiRequestBody);
-        log.debug("Raw Gemini vision response: {}", rawText);
-        JsonNode json = extractJson(rawText);
+        JsonNode json = callGeminiForJsonWithFallback(GEMINI_VISION_MODELS, geminiRequestBody);
 
         List<DetectedItem> detectedItems = new ArrayList<>();
         if (json.has("items") && json.get("items").isArray()) {
@@ -295,12 +293,11 @@ public class AiServiceImpl implements AiService {
                 equipmentRule
         );
 
-        String rawText = callTextAiWithFallback(
+        return callTextAiForJsonWithFallback(
                 "You are an expert strength and hypertrophy coach API. Output strictly valid JSON only.",
                 prompt,
                 3200
         );
-        return extractJson(rawText);
     }
 
     private JsonNode requestMealPlanJson(User user, AiCoachRequest request, double calorieGoal, double proteinGoal) {
@@ -350,12 +347,11 @@ public class AiServiceImpl implements AiService {
                 calorieGoal
         );
 
-        String rawText = callTextAiWithFallback(
+        return callTextAiForJsonWithFallback(
                 "You are an expert sports nutritionist API. Output strictly valid JSON only.",
                 prompt,
                 3200
         );
-        return extractJson(rawText);
     }
 
     private String buildEquipmentRule(String workoutStyle) {
@@ -373,13 +369,14 @@ public class AiServiceImpl implements AiService {
         }
     }
 
-    private String callTextAiWithFallback(String systemPrompt, String userPrompt, int maxTokens) {
+    private JsonNode callTextAiForJsonWithFallback(String systemPrompt, String userPrompt, int maxTokens) {
         AiServiceException lastException = null;
 
         if (groqApiKey != null && !groqApiKey.isBlank()) {
             for (String model : GROQ_TEXT_MODELS) {
                 try {
-                    return callGroqModel(model, systemPrompt, userPrompt, maxTokens);
+                    String rawText = callGroqModel(model, systemPrompt, userPrompt, maxTokens);
+                    return extractJson(rawText);
                 } catch (AiServiceException e) {
                     log.warn("Groq model '{}' failed ({}). Trying next fallback...", model, e.getMessage());
                     lastException = e;
@@ -400,7 +397,7 @@ public class AiServiceImpl implements AiService {
                     )
             );
             try {
-                return callGeminiWithFallback(GEMINI_TEXT_FALLBACK_MODELS, geminiBody);
+                return callGeminiForJsonWithFallback(GEMINI_TEXT_FALLBACK_MODELS, geminiBody);
             } catch (AiServiceException e) {
                 log.warn("Gemini text fallback also failed: {}", e.getMessage());
                 lastException = e;
@@ -458,7 +455,7 @@ public class AiServiceImpl implements AiService {
         }
     }
 
-    private String callGeminiWithFallback(List<String> models, Map<String, Object> requestBody) {
+    private JsonNode callGeminiForJsonWithFallback(List<String> models, Map<String, Object> requestBody) {
         if (geminiApiKey == null || geminiApiKey.isBlank()) {
             throw new AiServiceException("Gemini AI service is not configured.");
         }
@@ -466,7 +463,9 @@ public class AiServiceImpl implements AiService {
         AiServiceException lastException = null;
         for (String model : models) {
             try {
-                return callGoogleGemini(model, requestBody);
+                String rawText = callGoogleGemini(model, requestBody);
+                log.debug("Raw Gemini response from {}: {}", model, rawText);
+                return extractJson(rawText);
             } catch (AiServiceException e) {
                 log.warn("Gemini model '{}' failed ({}). Trying next fallback model...", model, e.getMessage());
                 lastException = e;

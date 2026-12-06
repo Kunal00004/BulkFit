@@ -9,16 +9,22 @@ import com.bulkfit.entity.WorkoutLog;
 import com.bulkfit.exception.BadRequestException;
 import com.bulkfit.exception.ResourceNotFoundException;
 import com.bulkfit.repository.ExerciseRepository;
+import com.bulkfit.repository.UserRepository;
 import com.bulkfit.repository.WorkoutLogRepository;
+import com.bulkfit.security.UserPrincipal;
 import com.bulkfit.service.UserService;
 import com.bulkfit.service.WorkoutService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,18 +33,26 @@ public class WorkoutServiceImpl implements WorkoutService {
 
     private final WorkoutLogRepository workoutLogRepository;
     private final ExerciseRepository exerciseRepository;
+    private final UserRepository userRepository;
     private final UserService userService;
+
+    private Long getCurrentUserId() {
+        UserPrincipal principal = (UserPrincipal) SecurityContextHolder.getContext()
+                .getAuthentication()
+                .getPrincipal();
+        return principal.getId();
+    }
 
     @Override
     @Transactional
     public WorkoutLogResponse logWorkout(WorkoutLogRequest request) {
-        User user = userService.getCurrentUserEntity();
-
         Exercise exercise = exerciseRepository.findById(request.getExerciseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Exercise not found"));
 
+        User userRef = userRepository.getReferenceById(getCurrentUserId());
+
         WorkoutLog log = WorkoutLog.builder()
-                .user(user)
+                .user(userRef)
                 .exercise(exercise)
                 .sets(request.getSets())
                 .reps(request.getReps())
@@ -56,7 +70,34 @@ public class WorkoutServiceImpl implements WorkoutService {
         if (requests == null || requests.isEmpty()) {
             throw new BadRequestException("At least one set entry is required");
         }
-        return requests.stream().map(this::logWorkout).collect(Collectors.toList());
+
+        User userRef = userRepository.getReferenceById(getCurrentUserId());
+        Set<Long> exerciseIds = requests.stream()
+                .map(WorkoutLogRequest::getExerciseId)
+                .collect(Collectors.toSet());
+
+        Map<Long, Exercise> exerciseMap = exerciseRepository.findAllById(exerciseIds).stream()
+                .collect(Collectors.toMap(Exercise::getId, Function.identity()));
+
+        LocalDate today = LocalDate.now();
+        List<WorkoutLog> logsToSave = requests.stream().map(req -> {
+            Exercise exercise = exerciseMap.get(req.getExerciseId());
+            if (exercise == null) {
+                throw new ResourceNotFoundException("Exercise not found");
+            }
+            return WorkoutLog.builder()
+                    .user(userRef)
+                    .exercise(exercise)
+                    .sets(req.getSets())
+                    .reps(req.getReps())
+                    .weightKg(req.getWeightKg())
+                    .logDate(req.getLogDate() != null ? req.getLogDate() : today)
+                    .build();
+        }).collect(Collectors.toList());
+
+        return workoutLogRepository.saveAll(logsToSave).stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -81,13 +122,7 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     @Transactional
     public void deleteWorkoutLog(Long id) {
-        User user = userService.getCurrentUserEntity();
-        WorkoutLog log = workoutLogRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Workout log not found"));
-        if (!log.getUser().getId().equals(user.getId())) {
-            throw new BadRequestException("You do not have permission to delete this log");
-        }
-        workoutLogRepository.delete(log);
+        workoutLogRepository.deleteByIdAndUserId(id, getCurrentUserId());
     }
 
     private WorkoutLogResponse toResponse(WorkoutLog log) {

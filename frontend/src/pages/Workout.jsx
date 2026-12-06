@@ -66,7 +66,7 @@ function getTodayDayIndex(weeklyPlan) {
   return idx >= 0 ? idx : 0;
 }
 
-function ExerciseSelect({ exercises, selected, onSelect }) {
+function ExerciseSelect({ exercises, selected, onSelect, disabled = false }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -74,8 +74,9 @@ function ExerciseSelect({ exercises, selected, onSelect }) {
       <label className="label-text">Exercise</label>
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="input-field flex items-center justify-between text-left"
+        className="input-field flex items-center justify-between text-left disabled:opacity-60"
       >
         <span className={selected ? "text-slate-100" : "text-slate-500"}>
           {selected ? `${selected.name} — ${selected.targetMuscle}` : "Select an exercise..."}
@@ -86,7 +87,7 @@ function ExerciseSelect({ exercises, selected, onSelect }) {
         />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div className="absolute z-20 mt-2 w-full glass-card p-2 max-h-72 overflow-y-auto animate-fade-in bg-slate-800/95">
           {exercises.map((ex) => (
             <button
@@ -154,6 +155,12 @@ export default function WorkoutPage() {
   const [selectedExercise, setSelectedExercise] = useState(null);
   const [rows, setRows] = useState([newManualRow(), newManualRow()]);
   const [submitting, setSubmitting] = useState(false);
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
+
+  // Synchronous locks to prevent rapid double-tap duplicates & 404 errors
+  const submittingRef = useRef(false);
+  const deletingIdsRef = useRef(new Set());
+  const busyKeysRef = useRef(new Set());
 
   const addLogLocally = (savedLog) => {
     setTodayLogs((prev) => {
@@ -163,6 +170,24 @@ export default function WorkoutPage() {
     });
     setRecentWorkouts((prev) => {
       const next = [savedLog, ...prev.filter((l) => l.id !== savedLog.id)].slice(0, 8);
+      setCache("recent_workouts", next);
+      return next;
+    });
+    setCache("dashboard", null);
+  };
+
+  const addLogsLocally = (savedLogs = []) => {
+    if (!savedLogs.length) return;
+    const addedIds = new Set(savedLogs.map((l) => l.id));
+    const newestFirst = [...savedLogs].reverse();
+
+    setTodayLogs((prev) => {
+      const next = [...newestFirst, ...prev.filter((l) => !addedIds.has(l.id))];
+      setCache("today_workouts", next);
+      return next;
+    });
+    setRecentWorkouts((prev) => {
+      const next = [...newestFirst, ...prev.filter((l) => !addedIds.has(l.id))].slice(0, 8);
       setCache("recent_workouts", next);
       return next;
     });
@@ -353,23 +378,34 @@ export default function WorkoutPage() {
     if (!row) return;
 
     const actionKey = `${ex.key}-${setIdx}`;
+    if (busyKeysRef.current.has(actionKey)) return;
+
+    busyKeysRef.current.add(actionKey);
     setError("");
     setBusyKey(actionKey);
 
     try {
       if (row.completed && row.logId) {
-        try {
-          await workoutApi.deleteLog(row.logId);
-        } catch (delErr) {
-          // 404 means the log was already removed from DB — sync local state cleanly
-          if (delErr.response?.status !== 404) {
-            throw delErr;
-          }
-        }
-        removeLogLocally(row.logId);
+        const logIdToDelete = row.logId;
+        const prevToday = todayLogs;
+        const prevRecent = recentWorkouts;
 
+        // Optimistic undo (0ms UI update)
+        removeLogLocally(logIdToDelete);
         if (restTimer?.exKey === ex.key && restTimer?.setIdx === setIdx) {
           setRestTimer(null);
+        }
+
+        try {
+          await workoutApi.deleteLog(logIdToDelete);
+        } catch (delErr) {
+          if (delErr.response?.status !== 404) {
+            setTodayLogs(prevToday);
+            setRecentWorkouts(prevRecent);
+            setCache("today_workouts", prevToday);
+            setCache("recent_workouts", prevRecent);
+            throw delErr;
+          }
         }
         return;
       }
@@ -419,6 +455,7 @@ export default function WorkoutPage() {
     } catch (err) {
       setError(err.response?.data?.message || "Couldn't sync set. Please try again.");
     } finally {
+      busyKeysRef.current.delete(actionKey);
       setBusyKey(null);
     }
   };
@@ -432,6 +469,8 @@ export default function WorkoutPage() {
 
   const handleManualSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+
     setError("");
     setSuccessMsg("");
 
@@ -444,6 +483,7 @@ export default function WorkoutPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload = rows.map((r) => ({
@@ -452,30 +492,45 @@ export default function WorkoutPage() {
         reps: Number(r.reps),
         weightKg: r.weightKg !== "" && Number(r.weightKg) >= 0 ? Number(r.weightKg) : null,
       }));
-      await workoutApi.logWorkoutBatch(payload);
+      const { data: savedLogs } = await workoutApi.logWorkoutBatch(payload);
+      addLogsLocally(savedLogs);
       setSuccessMsg(`Logged ${rows.length} set${rows.length > 1 ? "s" : ""} of ${selectedExercise.name}!`);
       setRows([newManualRow(), newManualRow()]);
       setSelectedExercise(null);
-      setCache("dashboard", null);
-      await loadAll();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to log workout");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleDeleteLog = async (id) => {
+    if (deletingIdsRef.current.has(id)) return;
+
+    deletingIdsRef.current.add(id);
+    setDeletingIds(new Set(deletingIdsRef.current));
     setError("");
+
+    const prevToday = todayLogs;
+    const prevRecent = recentWorkouts;
+
+    // Optimistic UI: row 0ms me hatao
+    removeLogLocally(id);
+
     try {
       await workoutApi.deleteLog(id);
-      removeLogLocally(id);
     } catch (err) {
-      if (err.response?.status === 404) {
-        removeLogLocally(id);
-      } else {
+      if (err.response?.status !== 404) {
+        setTodayLogs(prevToday);
+        setRecentWorkouts(prevRecent);
+        setCache("today_workouts", prevToday);
+        setCache("recent_workouts", prevRecent);
         setError("Failed to delete workout log. Please try again.");
       }
+    } finally {
+      deletingIdsRef.current.delete(id);
+      setDeletingIds(new Set(deletingIdsRef.current));
     }
   };
 
@@ -1103,6 +1158,7 @@ export default function WorkoutPage() {
                 exercises={exercises}
                 selected={selectedExercise}
                 onSelect={setSelectedExercise}
+                disabled={submitting}
               />
 
               <div>
@@ -1124,6 +1180,7 @@ export default function WorkoutPage() {
                         inputMode="decimal"
                         min={0}
                         step="0.5"
+                        disabled={submitting}
                         placeholder="KG (BW)"
                         className="input-field w-24 text-center px-2"
                         value={row.weightKg}
@@ -1134,6 +1191,7 @@ export default function WorkoutPage() {
                         inputMode="numeric"
                         min={1}
                         required
+                        disabled={submitting}
                         placeholder="Reps"
                         className="input-field flex-1 text-center"
                         value={row.reps}
@@ -1142,7 +1200,7 @@ export default function WorkoutPage() {
                       <button
                         type="button"
                         onClick={() => removeManualRow(row._id)}
-                        disabled={rows.length === 1}
+                        disabled={submitting || rows.length === 1}
                         className="w-9 h-9 rounded-lg bg-slate-800/60 border border-slate-700 flex items-center justify-center text-slate-500 hover:text-red-400 hover:border-red-500/30 transition-all duration-300 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
                       >
                         <Minus size={14} />
@@ -1153,8 +1211,9 @@ export default function WorkoutPage() {
 
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={addManualRow}
-                  className="w-full mt-2 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-slate-700 text-slate-400 hover:border-emerald-500/40 hover:text-emerald-400 transition-all duration-300 text-sm font-medium"
+                  className="w-full mt-2 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-slate-700 text-slate-400 hover:border-emerald-500/40 hover:text-emerald-400 transition-all duration-300 text-sm font-medium disabled:opacity-40"
                 >
                   <Plus size={15} />
                   Add Set
@@ -1166,7 +1225,7 @@ export default function WorkoutPage() {
                 disabled={submitting}
                 className="btn-primary w-full flex items-center justify-center gap-2"
               >
-                <Dumbbell size={16} />
+                {submitting ? <Loader2 size={16} className="animate-spin" /> : <Dumbbell size={16} />}
                 {submitting ? "Logging..." : "Log Workout"}
               </button>
             </form>
@@ -1181,33 +1240,42 @@ export default function WorkoutPage() {
 
             {recentWorkouts.length ? (
               <div className="space-y-2">
-                {recentWorkouts.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/40 border border-slate-800 hover:border-slate-700 transition-all duration-300"
-                  >
-                    <div>
-                      <p className="text-sm font-medium text-slate-200">{log.exercise.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {log.exercise.targetMuscle} · {log.logDate}
-                      </p>
+                {recentWorkouts.map((log) => {
+                  const isDeleting = deletingIds.has(log.id);
+                  return (
+                    <div
+                      key={log.id}
+                      className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/40 border border-slate-800 hover:border-slate-700 transition-all duration-300"
+                    >
+                      <div>
+                        <p className="text-sm font-medium text-slate-200">{log.exercise.name}</p>
+                        <p className="text-xs text-slate-500">
+                          {log.exercise.targetMuscle} · {log.logDate}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <p className="text-sm font-semibold text-slate-300">
+                          {log.sets} × {log.reps}
+                          {log.weightKg > 0 ? (
+                            <span className="text-emerald-400 ml-1.5">@ {log.weightKg}kg</span>
+                          ) : null}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => handleDeleteLog(log.id)}
+                          className="text-slate-600 hover:text-red-400 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {isDeleting ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : (
+                            <Trash2 size={16} />
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <p className="text-sm font-semibold text-slate-300">
-                        {log.sets} × {log.reps}
-                        {log.weightKg > 0 ? (
-                          <span className="text-emerald-400 ml-1.5">@ {log.weightKg}kg</span>
-                        ) : null}
-                      </p>
-                      <button
-                        onClick={() => handleDeleteLog(log.id)}
-                        className="text-slate-600 hover:text-red-400 transition-all duration-300"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-sm text-slate-500 py-8 text-center">

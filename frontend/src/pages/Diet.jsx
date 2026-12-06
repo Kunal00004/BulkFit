@@ -110,6 +110,8 @@ function FoodSearchDropdown({ onSelect, selectedFood }) {
     try {
       const { data } = await dietApi.searchFoods(q);
       setResults(data);
+    } catch {
+      setResults([]);
     } finally {
       setLoading(false);
     }
@@ -356,6 +358,7 @@ export default function DietPage() {
   const capturePhoto = () => {
     if (videoRef.current && canvasRef.current) {
       const video = videoRef.current;
+      if (!video.videoWidth || !video.videoHeight) return;
       const canvas = canvasRef.current;
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
@@ -364,6 +367,7 @@ export default function DietPage() {
 
       canvas.toBlob(
         (blob) => {
+          if (!blob) return;
           const file = new File([blob], "scan.jpg", { type: "image/jpeg" });
           closeCamera();
           processImage(file);
@@ -462,7 +466,7 @@ export default function DietPage() {
         if (!prev) return prev;
         const addedIds = new Set(savedLogs.map((l) => l.id));
         const nextLogs = [
-          ...savedLogs.reverse(),
+          ...[...savedLogs].reverse(),
           ...(prev.logs || []).filter((l) => !addedIds.has(l.id)),
         ];
         const updated = recomputeSummary(prev, nextLogs);
