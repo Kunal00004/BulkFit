@@ -13,9 +13,13 @@ import java.util.List;
 @AllArgsConstructor
 public class AiCoachResponse {
 
-    private String summary; // short coach-style intro / rationale
+    private String summary;
     private Double dailyCalorieTarget;
     private Double dailyProteinTargetGrams;
+
+    private String goal;
+    private String dietPreference;
+    private String workoutStyle;
 
     private List<WorkoutDay> weeklyWorkoutPlan;
     private List<MealDay> weeklyMealPlan;
@@ -25,9 +29,9 @@ public class AiCoachResponse {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class WorkoutDay {
-        private String day;         // e.g. "Monday"
-        private String focus;       // e.g. "Push (Chest/Shoulders/Triceps)"
-        private List<String> exercises; // e.g. "Push-Ups - 4x12"
+        private String day;
+        private String focus;
+        private List<String> exercises;
         private boolean restDay;
     }
 
@@ -45,7 +49,7 @@ public class AiCoachResponse {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Meal {
-        private String mealType; // Breakfast / Lunch / Snacks / Dinner
+        private String mealType;
         private String description;
         private Double estimatedCalories;
     }

@@ -10,4 +10,8 @@ public interface AiService {
     MultiFoodScanResponse scanFoodImage(MultipartFile image);
 
     AiCoachResponse generateCoachingPlan(AiCoachRequest request);
+
+    AiCoachResponse generateWorkoutPlan(AiCoachRequest request);
+
+    AiCoachResponse generateMealPlan(AiCoachRequest request);
 }

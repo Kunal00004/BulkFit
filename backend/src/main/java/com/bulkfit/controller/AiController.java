@@ -37,6 +37,16 @@ public class AiController {
         return ResponseEntity.ok(aiService.generateCoachingPlan(request));
     }
 
+    @PostMapping("/generate-workout-plan")
+    public ResponseEntity<AiCoachResponse> generateWorkoutPlan(@Valid @RequestBody AiCoachRequest request) {
+        return ResponseEntity.ok(aiService.generateWorkoutPlan(request));
+    }
+
+    @PostMapping("/generate-meal-plan")
+    public ResponseEntity<AiCoachResponse> generateMealPlan(@Valid @RequestBody AiCoachRequest request) {
+        return ResponseEntity.ok(aiService.generateMealPlan(request));
+    }
+
     @GetMapping("/my-plan")
     public ResponseEntity<?> getMySavedPlan() {
         User user = userService.getCurrentUserEntity();
