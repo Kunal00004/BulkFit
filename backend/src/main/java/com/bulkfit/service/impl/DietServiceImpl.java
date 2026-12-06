@@ -8,10 +8,13 @@ import com.bulkfit.exception.BadRequestException;
 import com.bulkfit.exception.ResourceNotFoundException;
 import com.bulkfit.repository.DietLogRepository;
 import com.bulkfit.repository.FoodItemRepository;
+import com.bulkfit.repository.UserRepository;
+import com.bulkfit.security.UserPrincipal;
 import com.bulkfit.service.DietService;
 import com.bulkfit.service.NutritionCalculator;
 import com.bulkfit.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,23 +28,31 @@ public class DietServiceImpl implements DietService {
 
     private final DietLogRepository dietLogRepository;
     private final FoodItemRepository foodItemRepository;
+    private final UserRepository userRepository;
     private final UserService userService;
     private final NutritionCalculator nutritionCalculator;
+
+    private Long getCurrentUserId() {
+        UserPrincipal principal = (UserPrincipal) SecurityContextHolder.getContext()
+                .getAuthentication()
+                .getPrincipal();
+        return principal.getId();
+    }
 
     @Override
     @Transactional
     public DietLogResponse logFood(DietLogRequest request) {
-        User user = userService.getCurrentUserEntity();
-
-        FoodItem foodItem = foodItemRepository.findById(request.getFoodItemId())
-                .orElseThrow(() -> new ResourceNotFoundException("Food item not found"));
-
         if (request.getQuantityGrams() == null || request.getQuantityGrams() <= 0) {
             throw new BadRequestException("Quantity must be greater than 0 grams");
         }
 
+        FoodItem foodItem = foodItemRepository.findById(request.getFoodItemId())
+                .orElseThrow(() -> new ResourceNotFoundException("Food item not found"));
+
+        User userRef = userRepository.getReferenceById(getCurrentUserId());
+
         DietLog log = DietLog.builder()
-                .user(user)
+                .user(userRef)
                 .foodItem(foodItem)
                 .quantityGrams(request.getQuantityGrams())
                 .mealType(request.getMealType())
@@ -53,7 +64,7 @@ public class DietServiceImpl implements DietService {
     }
 
     @Override
-    @Transactional(readOnly = true) // Yeh add kiya taaki session open rahe
+    @Transactional(readOnly = true)
     public DailyDietSummaryResponse getDailySummary(LocalDate date) {
         User user = userService.getCurrentUserEntity();
         LocalDate targetDate = date != null ? date : LocalDate.now();
@@ -78,7 +89,7 @@ public class DietServiceImpl implements DietService {
     }
 
     @Override
-    @Transactional(readOnly = true) // Yahan bhi zaroori tha
+    @Transactional(readOnly = true)
     public List<DietLogResponse> getRecentMeals(int limit) {
         User user = userService.getCurrentUserEntity();
         return dietLogRepository.findTop5ByUserOrderByIdDesc(user).stream()
@@ -90,13 +101,7 @@ public class DietServiceImpl implements DietService {
     @Override
     @Transactional
     public void deleteDietLog(Long id) {
-        User user = userService.getCurrentUserEntity();
-        DietLog log = dietLogRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Diet log not found"));
-        if (!log.getUser().getId().equals(user.getId())) {
-            throw new BadRequestException("You do not have permission to delete this log");
-        }
-        dietLogRepository.delete(log);
+        dietLogRepository.deleteByIdAndUserId(id, getCurrentUserId());
     }
 
     private DietLogResponse toResponse(DietLog log) {

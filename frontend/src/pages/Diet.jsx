@@ -26,6 +26,25 @@ import { getCache, setCache } from "../utils/cache";
 
 const MEAL_TYPES = ["BREAKFAST", "LUNCH", "SNACKS", "DINNER"];
 
+function recomputeSummary(prev, nextLogs) {
+  if (!prev) return prev;
+  const caloriesConsumed =
+    Math.round(nextLogs.reduce((sum, l) => sum + (Number(l.calories) || 0), 0) * 10) / 10;
+  const proteinConsumed =
+    Math.round(nextLogs.reduce((sum, l) => sum + (Number(l.protein) || 0), 0) * 10) / 10;
+  const calorieGoal = Number(prev.calorieGoal) || 0;
+  const surplusOrDeficit = Math.round((caloriesConsumed - calorieGoal) * 10) / 10;
+
+  return {
+    ...prev,
+    logs: nextLogs,
+    caloriesConsumed,
+    proteinConsumed,
+    surplusOrDeficit,
+    goalMet: caloriesConsumed >= calorieGoal,
+  };
+}
+
 async function compressImageFile(file, maxDimension = 1024, quality = 0.78) {
   if (!file || !file.type?.startsWith("image/")) return file;
 
@@ -37,7 +56,6 @@ async function compressImageFile(file, maxDimension = 1024, quality = 0.78) {
       URL.revokeObjectURL(objectUrl);
       const { width, height } = img;
 
-      // Agar image already chhoti hai toh bina quality lose kiye bhej do
       if (width <= maxDimension && height <= maxDimension && file.size <= 350 * 1024) {
         resolve(file);
         return;
@@ -178,7 +196,12 @@ export default function DietPage() {
   const [quantity, setQuantity] = useState(100);
   const [mealType, setMealType] = useState("BREAKFAST");
   const [submitting, setSubmitting] = useState(false);
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
   const [error, setError] = useState("");
+
+  // Synchronous locks to block rapid double-taps in 0ms
+  const submittingRef = useRef(false);
+  const deletingIdsRef = useRef(new Set());
 
   // AI Scanner & Custom Camera States
   const [scanning, setScanning] = useState(false);
@@ -216,7 +239,6 @@ export default function DietPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Cleanup camera stream if component unmounts
   useEffect(() => {
     return () => {
       if (stream) {
@@ -225,7 +247,6 @@ export default function DietPage() {
     };
   }, [stream]);
 
-  // Revoke object URL whenever preview changes or component unmounts
   useEffect(() => {
     return () => {
       if (imagePreview) {
@@ -236,35 +257,71 @@ export default function DietPage() {
 
   const handleLogFood = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+
     setError("");
     if (!selectedFood) return setError("Please select a food item first");
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      await dietApi.logFood({
+      const { data: savedLog } = await dietApi.logFood({
         foodItemId: selectedFood.id,
         quantityGrams: Number(quantity),
         mealType,
       });
+
       setSelectedFood(null);
       setQuantity(100);
       setCache("dashboard", null);
-      await loadSummary();
+
+      setSummary((prev) => {
+        if (!prev) return prev;
+        const nextLogs = [savedLog, ...(prev.logs || []).filter((l) => l.id !== savedLog.id)];
+        const updated = recomputeSummary(prev, nextLogs);
+        setCache("diet_summary", updated);
+        return updated;
+      });
     } catch (err) {
       setError(err.response?.data?.message || "Failed to log food");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleDelete = async (id) => {
+    if (deletingIdsRef.current.has(id)) return;
+
+    deletingIdsRef.current.add(id);
+    setDeletingIds(new Set(deletingIdsRef.current));
     setError("");
+
+    const previousSummary = summary;
+
+    // Optimistic UI: row aur calorie/protein counter 0ms me update honge
+    setSummary((prev) => {
+      if (!prev) return prev;
+      const nextLogs = (prev.logs || []).filter((l) => l.id !== id);
+      const updated = recomputeSummary(prev, nextLogs);
+      setCache("diet_summary", updated);
+      return updated;
+    });
+    setCache("dashboard", null);
+
     try {
       await dietApi.deleteLog(id);
-      setCache("dashboard", null);
-      await loadSummary();
     } catch (err) {
-      setError("Failed to delete meal. Please try again.");
+      if (err.response?.status !== 404) {
+        if (previousSummary) {
+          setSummary(previousSummary);
+          setCache("diet_summary", previousSummary);
+        }
+        setError("Failed to delete meal. Please try again.");
+      }
+    } finally {
+      deletingIdsRef.current.delete(id);
+      setDeletingIds(new Set(deletingIdsRef.current));
     }
   };
 
@@ -373,30 +430,46 @@ export default function DietPage() {
   };
 
   const handleLogScannedBatch = async () => {
-    if (!scannedResult?.items?.length) return;
+    if (submittingRef.current || !scannedResult?.items?.length) return;
+
+    submittingRef.current = true;
     setSubmitting(true);
+    setError("");
+
     const totalAddedCals = scannedResult.items.reduce((acc, item) => {
       return acc + (item.caloriesPer100g * item.estimatedWeightGrams) / 100;
     }, 0);
 
     try {
-      await Promise.all(
+      const savedLogs = await Promise.all(
         scannedResult.items.map(async (item) => {
           const { data: foodItem } = await dietApi.findOrCreateFood({
             name: item.foodName,
             caloriesPer100g: item.caloriesPer100g,
             proteinPer100g: item.proteinPer100g,
           });
-          return dietApi.logFood({
+          const { data: savedLog } = await dietApi.logFood({
             foodItemId: foodItem.id,
             quantityGrams: Number(item.estimatedWeightGrams),
             mealType,
           });
+          return savedLog;
         })
       );
 
       setCache("dashboard", null);
-      await loadSummary();
+      setSummary((prev) => {
+        if (!prev) return prev;
+        const addedIds = new Set(savedLogs.map((l) => l.id));
+        const nextLogs = [
+          ...savedLogs.reverse(),
+          ...(prev.logs || []).filter((l) => !addedIds.has(l.id)),
+        ];
+        const updated = recomputeSummary(prev, nextLogs);
+        setCache("diet_summary", updated);
+        return updated;
+      });
+
       setSuccessMsg(
         `Awesome! Added ${Math.round(totalAddedCals)} calories to your ${mealType.toLowerCase()}. 🔥`
       );
@@ -404,6 +477,7 @@ export default function DietPage() {
     } catch (err) {
       setError("Failed to log one or more scanned items.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -466,6 +540,7 @@ export default function DietPage() {
 
           <div className="absolute bottom-0 w-full p-8 pb-12 flex justify-between items-center bg-gradient-to-t from-black via-black/80 to-transparent z-10">
             <button
+              type="button"
               onClick={() => galleryInputRef.current?.click()}
               className="p-4 bg-slate-800/80 rounded-full text-white hover:bg-slate-700 transition-colors"
             >
@@ -473,6 +548,7 @@ export default function DietPage() {
             </button>
 
             <button
+              type="button"
               onClick={capturePhoto}
               className="w-20 h-20 bg-white/20 rounded-full p-1.5 flex items-center justify-center transition-transform active:scale-90"
             >
@@ -480,6 +556,7 @@ export default function DietPage() {
             </button>
 
             <button
+              type="button"
               onClick={closeCamera}
               className="p-4 bg-slate-800/80 rounded-full text-white hover:bg-slate-700 transition-colors"
             >
@@ -585,6 +662,7 @@ export default function DietPage() {
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setScannedResult(null)}
                   className="p-1.5 rounded-full bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
                 >
@@ -640,6 +718,7 @@ export default function DietPage() {
                             {item.foodName}
                           </span>
                           <button
+                            type="button"
                             onClick={() => removeScannedItem(idx)}
                             className="text-slate-500 hover:text-red-400 p-1 bg-slate-900/50 rounded-md"
                           >
@@ -649,6 +728,7 @@ export default function DietPage() {
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2 bg-slate-950/80 rounded-lg p-1 border border-slate-800">
                             <button
+                              type="button"
                               onClick={() => updateScannedItemWeight(idx, -10)}
                               className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
                             >
@@ -658,6 +738,7 @@ export default function DietPage() {
                               {item.estimatedWeightGrams}g
                             </span>
                             <button
+                              type="button"
                               onClick={() => updateScannedItemWeight(idx, 10)}
                               className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
                             >
@@ -695,7 +776,7 @@ export default function DietPage() {
                       type="button"
                       disabled={submitting}
                       onClick={handleLogScannedBatch}
-                      className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all transform active:scale-[0.98]"
+                      className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {submitting ? (
                         <Loader2 size={18} className="animate-spin" />
@@ -738,6 +819,7 @@ export default function DietPage() {
                     type="number"
                     min={1}
                     required
+                    disabled={submitting}
                     className="input-field"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
@@ -751,6 +833,7 @@ export default function DietPage() {
                       <button
                         key={type}
                         type="button"
+                        disabled={submitting}
                         onClick={() => setMealType(type)}
                         className={`py-2.5 rounded-xl text-xs font-semibold capitalize border transition-all ${
                           mealType === type
@@ -769,7 +852,8 @@ export default function DietPage() {
                   disabled={submitting}
                   className="btn-primary w-full flex items-center justify-center gap-2"
                 >
-                  <Plus size={16} /> {submitting ? "Logging..." : "Log Meal"}
+                  {submitting ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                  {submitting ? "Logging..." : "Log Meal"}
                 </button>
               </form>
             </div>
@@ -787,35 +871,40 @@ export default function DietPage() {
           </div>
           {summary?.logs?.length ? (
             <div className="space-y-2">
-              {summary.logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/40 border border-slate-800 hover:border-slate-700 transition-colors"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-slate-200">{log.foodItem.name}</p>
-                    <p className="text-xs text-slate-500 capitalize mt-0.5">
-                      {log.mealType.toLowerCase()} · <span className="font-mono">{log.quantityGrams}g</span>
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-5">
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-emerald-400">
-                        {Math.round(log.calories)} kcal
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        {Math.round(log.protein)}g protein
+              {summary.logs.map((log) => {
+                const isDeleting = deletingIds.has(log.id);
+                return (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/40 border border-slate-800 hover:border-slate-700 transition-colors"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-slate-200">{log.foodItem.name}</p>
+                      <p className="text-xs text-slate-500 capitalize mt-0.5">
+                        {log.mealType.toLowerCase()} · <span className="font-mono">{log.quantityGrams}g</span>
                       </p>
                     </div>
-                    <button
-                      onClick={() => handleDelete(log.id)}
-                      className="text-slate-500 hover:text-red-400 p-1.5 hover:bg-slate-800 rounded-lg transition-colors"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    <div className="flex items-center gap-5">
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-emerald-400">
+                          {Math.round(log.calories)} kcal
+                        </p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">
+                          {Math.round(log.protein)}g protein
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => handleDelete(log.id)}
+                        className="text-slate-500 hover:text-red-400 p-1.5 hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {isDeleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center py-12 space-y-3 text-center">
