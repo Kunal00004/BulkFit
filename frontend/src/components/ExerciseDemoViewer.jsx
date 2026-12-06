@@ -1,26 +1,41 @@
 import React, { useEffect, useState } from "react";
-import { Play, Pause, ExternalLink, X, Loader2, Info, Sparkles, Image as ImageIcon } from "lucide-react";
+import {
+  Play,
+  Pause,
+  ExternalLink,
+  X,
+  Loader2,
+  Info,
+  Anchor,
+  Sparkles,
+  User,
+} from "lucide-react";
 import { findExerciseDemo } from "../utils/exerciseDemos";
 import BandMotionVisual from "./BandMotionVisual.jsx";
 
 export default function ExerciseDemoViewer({ exerciseName, onClose }) {
   const [demo, setDemo] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [gifFailed, setGifFailed] = useState(false);
   const [frameIdx, setFrameIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [viewMode, setViewMode] = useState("motion"); // "motion" | "photo"
+  const [viewMode, setViewMode] = useState("human"); // "human" | "anchor"
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setGifFailed(false);
     setFrameIdx(0);
     setPlaying(true);
+    setViewMode("human");
 
     findExerciseDemo(exerciseName)
       .then((res) => {
         if (!active) return;
         setDemo(res);
-        setViewMode(res?.motionType ? "motion" : "photo");
+        if (!res?.gifUrl && !res?.images?.length && res?.motionType) {
+          setViewMode("anchor");
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -31,9 +46,12 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
     };
   }, [exerciseName]);
 
+  const hasHumanGif = Boolean(demo?.gifUrl && !gifFailed);
   const hasPhotos = (demo?.images?.length || 0) > 0;
-  const hasMotion = Boolean(demo?.motionType);
-  const showingPhotos = viewMode === "photo" && hasPhotos;
+  const hasHumanVisual = hasHumanGif || hasPhotos;
+  const hasAnchorGuide = Boolean(demo?.motionType);
+
+  const showingPhotos = viewMode === "human" && !hasHumanGif && hasPhotos;
   const useFrameAnimation = !loading && showingPhotos && demo.images.length > 1;
 
   useEffect(() => {
@@ -66,31 +84,31 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
         </div>
 
         <div className="flex items-center gap-1.5 flex-shrink-0">
-          {!loading && hasMotion && hasPhotos && (
+          {!loading && hasHumanVisual && hasAnchorGuide && (
             <div className="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700 text-[10px] font-semibold">
               <button
                 type="button"
-                onClick={() => setViewMode("motion")}
+                onClick={() => setViewMode("human")}
                 className={`px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
-                  viewMode === "motion"
+                  viewMode === "human"
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <User size={10} />
+                Human
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("anchor")}
+                className={`px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
+                  viewMode === "anchor"
                     ? "bg-emerald-500 text-slate-950"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <Sparkles size={10} />
-                Tube
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("photo")}
-                className={`px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
-                  viewMode === "photo"
-                    ? "bg-emerald-500 text-slate-950"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <ImageIcon size={10} />
-                Photo
+                Anchor
               </button>
             </div>
           )}
@@ -109,19 +127,34 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
       {loading ? (
         <div className="h-48 rounded-xl bg-slate-900/70 flex flex-col items-center justify-center gap-2 text-xs text-slate-400">
           <Loader2 size={20} className="animate-spin text-emerald-400" />
-          Loading visual demo...
+          Loading human demo...
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 items-start">
-          {/* Visual / Animated Tube Diagram Area */}
+          {/* Visual Area */}
           <div
-            className={`sm:col-span-2 relative rounded-xl overflow-hidden border border-slate-700 flex items-center justify-center min-h-[192px] ${
-              showingPhotos ? "bg-white/95" : "bg-slate-950"
+            className={`sm:col-span-2 relative rounded-xl overflow-hidden border border-slate-700 flex items-center justify-center min-h-[196px] ${
+              viewMode === "human" && hasHumanVisual ? "bg-white" : "bg-slate-950"
             }`}
           >
-            {hasMotion && viewMode === "motion" ? (
-              <BandMotionVisual motionType={demo.motionType} bandSetup={demo.bandSetup} />
-            ) : activePhoto ? (
+            {viewMode === "human" && hasHumanGif ? (
+              <>
+                <img
+                  src={demo.gifUrl}
+                  alt={exerciseName}
+                  onError={() => {
+                    setGifFailed(true);
+                    if (!hasPhotos && hasAnchorGuide) setViewMode("anchor");
+                  }}
+                  className="w-full h-48 object-contain"
+                />
+                {demo?.isCableMotionRef && (
+                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-900/85 text-amber-300 text-[10px] font-semibold border border-amber-500/30">
+                    Same Motion · Use Tube Anchor
+                  </span>
+                )}
+              </>
+            ) : viewMode === "human" && activePhoto ? (
               <>
                 <img
                   src={activePhoto}
@@ -139,6 +172,8 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
                   </button>
                 )}
               </>
+            ) : hasAnchorGuide ? (
+              <BandMotionVisual motionType={demo.motionType} bandSetup={demo.bandSetup} />
             ) : (
               <div className="p-4 text-center bg-slate-900 w-full h-48 flex flex-col items-center justify-center gap-2">
                 <Info size={20} className="text-slate-500" />
@@ -147,8 +182,19 @@ export default function ExerciseDemoViewer({ exerciseName, onClose }) {
             )}
           </div>
 
-          {/* Form Tips + YouTube Link */}
+          {/* Tube Setup Strip + Form Cues + YouTube */}
           <div className="sm:col-span-3 flex flex-col justify-between h-full space-y-3">
+            {demo?.bandSetup && (
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px]">
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                  <Anchor size={12} />
+                  {demo.bandSetup.anchor}
+                </span>
+                <span className="text-slate-600">•</span>
+                <span className="text-slate-300">{demo.bandSetup.attachment}</span>
+              </div>
+            )}
+
             {demo?.instructions?.length > 0 ? (
               <div>
                 <p className="text-xs font-semibold text-slate-200 mb-1.5">Key Form Cues</p>
