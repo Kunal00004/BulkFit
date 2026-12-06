@@ -1,184 +1,302 @@
-const GIF_DB_BASE = "https://cdn.jsdelivr.net/gh/JahelCuadrado/ExerciseGymGifsDB@v1.1.0";
 const FREE_DB_JSON = "https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/dist/exercises.json";
 const FREE_DB_IMG_BASE = "https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/";
 
-let gifDbPromise = null;
 let freeDbPromise = null;
 
+// Exact verified names inside yuhonas/free-exercise-db
 const ALIAS_MAP = {
   "push ups": "pushups",
   "pushup": "pushups",
   "normal push ups": "pushups",
-  "diamond push ups": "close grip pushup",
   "incline push ups": "incline pushup",
   "decline push ups": "decline pushup",
+  "diamond push ups": "close grip pushup",
   "pike push ups": "pike pushup",
   "chair dips": "bench dips",
   "tricep dips": "bench dips",
   "pull ups": "pullups",
   "chin ups": "chinup",
+  "inverted rows": "inverted row",
   "bodyweight squats": "bodyweight squat",
   "squats": "bodyweight squat",
   "lunges": "bodyweight walking lunge",
   "walking lunges": "bodyweight walking lunge",
   "bulgarian split squats": "single leg squat",
+  "glute bridges": "butt lift bridge",
   "plank": "plank",
   "front plank": "plank",
   "side plank": "side bridge",
   "plank shoulder taps": "plank",
-  "glute bridges": "butt lift bridge",
-  "inverted rows": "inverted row",
   "hanging leg raises": "hanging leg raise",
   "superman hold": "superman",
   "wall handstand hold": "handstand pushups",
+  "dumbbell bench press": "dumbbell bench press",
+  "dumbbell flyes": "dumbbell flyes",
   "dumbbell shoulder press": "dumbbell shoulder press",
   "seated dumbbell shoulder press": "seated dumbbell press",
-  "lateral raises": "side lateral raise",
+  "dumbbell bent over row": "bent over two dumbbell row",
+  "dumbbell bicep curls": "dumbbell bicep curl",
   "bicep curls": "dumbbell bicep curl",
   "hammer curls": "hammer curls",
-  "resistance band chest press": "bench press with bands",
-  "resistance band chest fly": "resistance band chest fly",
-  "resistance band lat pulldown": "resistance band lat pulldown",
-  "resistance band seated row": "resistance band seated row",
-  "resistance band face pulls": "band pull apart",
+  "dumbbell tricep extension": "standing dumbbell triceps extension",
+  "dumbbell goblet squat": "goblet squat",
+  "dumbbell romanian deadlift": "romanian deadlift with dumbbells",
+  "lateral raises": "side lateral raise",
+  // Verified pure-band entries (NO barbells/benches)
   "resistance band pull apart": "band pull apart",
   "resistance band bicep curls": "biceps curl with bands",
-  "resistance band tricep pushdown": "resistance band tricep pushdown",
   "resistance band lateral raises": "lateral raise with bands",
   "resistance band shoulder press": "shoulder press with bands",
-  "resistance band squats": "squats with bands",
-  "resistance band glute bridge": "butt lift bridge",
 };
 
-const BAND_SETUP_META = {
+// Only pure-band photos in free-exercise-db (excludes barbell+band rack photos)
+const VERIFIED_PURE_BAND_PHOTOS = new Set([
+  "band pull apart",
+  "biceps curl with bands",
+  "lateral raise with bands",
+  "shoulder press with bands",
+  "back flyes with bands",
+]);
+
+const BAND_LIBRARY = {
   "resistance band chest press": {
+    motionType: "chest-press",
     anchor: "Door Anchor (Chest Height)",
     attachment: "Handles",
     muscle: "Chest",
+    cues: [
+      "Anchor the resistance tube behind you at chest height and grab both handles.",
+      "Step forward into a staggered stance, brace your core, and press forward smoothly.",
+      "Control the return for 2–3 seconds while keeping steady tension on the chest.",
+    ],
   },
   "resistance band chest fly": {
+    motionType: "chest-fly",
     anchor: "Door Anchor (Shoulder Height)",
     attachment: "Handles",
     muscle: "Chest",
+    cues: [
+      "Anchor the tube behind you at shoulder height and hold handles with slightly bent elbows.",
+      "Bring both hands together in a wide arc in front of your chest and squeeze your pecs.",
+      "Open back slowly to a comfortable stretch without letting the band snap.",
+    ],
   },
   "resistance band lat pulldown": {
+    motionType: "high-pulldown",
     anchor: "Door Anchor (Top of Door)",
     attachment: "Handles",
     muscle: "Lats / Back",
+    cues: [
+      "Secure the door anchor at the very top of the door, kneel upright, and hold handles wide.",
+      "Drive your elbows down and slightly back toward your ribs while keeping chest proud.",
+      "Return arms overhead under control until you feel a full lat stretch.",
+    ],
   },
   "resistance band seated row": {
-    anchor: "Around Feet or Low Door Anchor",
+    motionType: "seated-row",
+    anchor: "Around Feet / Low Anchor",
     attachment: "Handles",
     muscle: "Middle Back",
+    cues: [
+      "Sit on the floor with legs slightly bent and loop the tube securely around your feet.",
+      "Keep your spine tall and pull handles toward your lower ribs, squeezing shoulder blades.",
+      "Extend arms forward slowly over 2–3 seconds without rounding your lower back.",
+    ],
   },
   "resistance band face pulls": {
+    motionType: "face-pull",
     anchor: "Door Anchor (Eye Level)",
     attachment: "Handles",
     muscle: "Rear Delts / Upper Back",
+    cues: [
+      "Anchor the tube at eye level, step back for tension, and grip handles with palms inward.",
+      "Pull handles toward your forehead/ears while flaring elbows high and externally rotating.",
+      "Pause 1 second on your rear delts and upper back, then return smoothly.",
+    ],
+  },
+  "resistance band pull apart": {
+    motionType: "face-pull",
+    anchor: "Held Between Both Hands",
+    attachment: "Tube / Handles",
+    muscle: "Rear Delts / Upper Back",
+    cues: [
+      "Hold the resistance tube straight out at chest height with arms extended and palms down.",
+      "Pull the tube apart horizontally until it touches your chest, squeezing shoulder blades.",
+      "Control the return back to center without shrugging your shoulders.",
+    ],
+  },
+  "resistance band shoulder press": {
+    motionType: "overhead-press",
+    anchor: "Under Both Feet",
+    attachment: "Handles",
+    muscle: "Shoulders",
+    cues: [
+      "Stand firmly on the center of the tube and bring handles to shoulder height.",
+      "Brace your core and press overhead until arms extend without arching your lower back.",
+      "Lower back to ear/shoulder height under steady 2-second control.",
+    ],
+  },
+  "resistance band lateral raises": {
+    motionType: "lateral-raise",
+    anchor: "Under Both Feet",
+    attachment: "Handles",
+    muscle: "Side Delts",
+    cues: [
+      "Stand on the tube with feet shoulder-width apart and hold handles at your sides.",
+      "Raise arms out to the sides up to shoulder height with a slight elbow bend.",
+      "Lower slowly with control—avoid swinging your torso or shrugging traps.",
+    ],
+  },
+  "resistance band front raise": {
+    motionType: "lateral-raise",
+    anchor: "Under Both Feet",
+    attachment: "Handles",
+    muscle: "Front Delts",
+    cues: [
+      "Stand on the tube and hold handles in front of your thighs with palms facing down.",
+      "Lift arms straight forward to shoulder height while keeping core tight.",
+      "Lower smoothly under tension without leaning back.",
+    ],
   },
   "resistance band bicep curls": {
+    motionType: "bicep-curl",
     anchor: "Under Both Feet",
     attachment: "Handles",
     muscle: "Biceps",
+    cues: [
+      "Stand on the tube with feet hip-width apart and hold handles with palms facing up.",
+      "Keep elbows pinned to your sides and curl handles toward your shoulders.",
+      "Lower slowly over 2–3 seconds to maintain constant tension on the biceps.",
+    ],
+  },
+  "resistance band hammer curls": {
+    motionType: "bicep-curl",
+    anchor: "Under Both Feet",
+    attachment: "Handles (Neutral Grip)",
+    muscle: "Biceps / Brachialis",
+    cues: [
+      "Stand on the resistance tube and hold handles with thumbs pointing up (neutral grip).",
+      "Pin elbows close to your ribs and curl handles up without swinging your body.",
+      "Control the lowering phase all the way down until arms nearly extend.",
+    ],
   },
   "resistance band tricep pushdown": {
+    motionType: "tricep-pushdown",
     anchor: "Door Anchor (Top of Door)",
     attachment: "Handles",
     muscle: "Triceps",
+    cues: [
+      "Anchor the tube at the top of a door and hold handles with elbows tucked to your ribs.",
+      "Push forearms straight down until elbows lock out and squeeze triceps at the bottom.",
+      "Let forearms rise back to 90° smoothly without letting elbows drift forward.",
+    ],
   },
-  "resistance band lateral raises": {
-    anchor: "Under Feet",
+  "resistance band overhead tricep extension": {
+    motionType: "overhead-press",
+    anchor: "Under Back Foot / Low Anchor",
     attachment: "Handles",
-    muscle: "Shoulders",
-  },
-  "resistance band shoulder press": {
-    anchor: "Under Feet",
-    attachment: "Handles",
-    muscle: "Shoulders",
+    muscle: "Triceps (Long Head)",
+    cues: [
+      "Step on one end of the tube with your back foot and bring handles behind your head.",
+      "Keep elbows pointing upward close to your head and extend forearms straight up.",
+      "Lower slowly behind your head for a deep tricep stretch.",
+    ],
   },
   "resistance band squats": {
-    anchor: "Under Feet / Ankle Straps",
-    attachment: "Handles / Ankle Straps",
+    motionType: "squat",
+    anchor: "Under Both Feet",
+    attachment: "Handles at Shoulders",
     muscle: "Quads / Glutes",
+    cues: [
+      "Stand on the tube with feet shoulder-width apart and rack handles at shoulder height.",
+      "Sit hips back and down until thighs are parallel to the floor with chest proud.",
+      "Drive upward through mid-foot and heels against the increasing band tension.",
+    ],
+  },
+  "resistance band romanian deadlift": {
+    motionType: "rdl",
+    anchor: "Under Both Feet",
+    attachment: "Handles (Shortened Grip)",
+    muscle: "Hamstrings / Glutes",
+    cues: [
+      "Stand on the tube and grip low on the handles/tube so tension starts near knee height.",
+      "Push hips straight back with soft knees and a flat back until you feel a hamstring stretch.",
+      "Drive hips forward to stand tall and squeeze your glutes at lockout.",
+    ],
   },
   "resistance band glute bridge": {
-    anchor: "Across Hips / Above Knees",
+    motionType: "glute-bridge",
+    anchor: "Across Hips / Anchored by Hands",
     attachment: "Tube / Loop",
-    muscle: "Glutes",
+    muscle: "Glutes / Hamstrings",
+    cues: [
+      "Lie on your back with knees bent, feet flat, and pin the tube ends down beside your hips.",
+      "Brace your core and drive through heels to lift hips until torso and thighs align.",
+      "Squeeze glutes hard at the top for 1 second, then lower under control.",
+    ],
   },
 };
 
-const BAND_FORM_CUES = {
-  "resistance band chest press": [
-    "Anchor the resistance tube behind you at chest height using a door anchor or sturdy post, and grab the handles.",
-    "Step forward into a staggered stance with a slight forward lean, core braced, and press the handles forward until arms extend.",
-    "Control the return slowly for 2–3 seconds while keeping tension on the tube."
-  ],
-  "resistance band chest fly": [
-    "Secure the tube anchor behind you at shoulder height, hold the handles with a slight bend in your elbows, and step forward.",
-    "Bring both hands together in a wide arc in front of your chest, squeezing your pecs at peak contraction.",
-    "Open your arms slowly back to the starting stretch without letting the band snap."
-  ],
-  "resistance band lat pulldown": [
-    "Anchor the tube securely at the top of a door or high point, kneel or sit upright, and hold the handles wide.",
-    "Pull your elbows down and slightly back toward your ribs while engaging your lats and keeping your chest up.",
-    "Return arms overhead under control until you feel a lat stretch."
-  ],
-  "resistance band seated row": [
-    "Sit on the floor with legs slightly bent and loop the tube securely around the arches of your feet (or use a low door anchor), holding both handles.",
-    "Sit tall with chest up and pull the handles toward your lower ribs while squeezing your shoulder blades together.",
-    "Extend arms forward slowly over 2–3 seconds without rounding your lower back."
-  ],
-  "resistance band face pulls": [
-    "Anchor the tube at upper-chest or eye level and hold the handles with palms facing inward or slightly down.",
-    "Pull the handles toward your face while flaring elbows high and externally rotating your hands.",
-    "Pause briefly on rear delts and upper back, then return slowly."
-  ],
-  "resistance band bicep curls": [
-    "Stand on the center of the resistance tube or loop it under your feet, holding the handles with palms up.",
-    "Keep elbows pinned to your sides and curl the handles up toward your shoulders without swinging your torso.",
-    "Lower slowly for 2–3 seconds to keep constant tension on the biceps."
-  ],
-  "resistance band tricep pushdown": [
-    "Anchor the tube at the top of a door and grab the handles with elbows tucked close to your ribs.",
-    "Extend your forearms downward until your elbows lock out, squeezing your triceps at the bottom.",
-    "Let your forearms come back up smoothly without letting your elbows drift forward."
-  ],
-  "resistance band lateral raises": [
-    "Stand on the tube with feet shoulder-width apart and hold the handles at your sides with a slight elbow bend.",
-    "Raise your arms out to the sides up to shoulder height, leading with your elbows and keeping shoulders down.",
-    "Lower back down slowly with control—avoid shrugging or jerking."
-  ],
-  "resistance band shoulder press": [
-    "Stand on the resistance tube and bring the handles to shoulder height with palms facing forward or neutral.",
-    "Press the handles overhead until arms are extended without arching your lower back.",
-    "Lower back to shoulder height under steady control."
-  ],
-  "resistance band squats": [
-    "Stand on the tube with feet shoulder-width apart and hold the handles at shoulder level (or use ankle straps/band above knees).",
-    "Sit hips back and down into a squat while tracking knees over toes and keeping chest proud.",
-    "Drive through mid-foot/heels back to standing."
-  ],
-  "resistance band glute bridge": [
-    "Lie on your back with knees bent and feet flat; secure the band/tube across your hip crease or around thighs.",
-    "Brace your core and drive through your heels to lift hips until torso and thighs align, squeezing glutes at the top.",
-    "Lower hips back down smoothly without over-arching the lower back."
-  ]
-};
-
-const GYM_EQUIPMENT_BLOCKLIST = new Set([
-  "cable",
-  "machine",
-  "barbell",
-  "e-z curl bar",
-  "kettlebells",
-  "smith machine",
-]);
+function inferBandFallback(rawNorm) {
+  if (rawNorm.includes("pulldown") || rawNorm.includes("pull down")) {
+    return BAND_LIBRARY["resistance band lat pulldown"];
+  }
+  if (rawNorm.includes("pushdown") || rawNorm.includes("push down")) {
+    return BAND_LIBRARY["resistance band tricep pushdown"];
+  }
+  if (rawNorm.includes("row")) {
+    return BAND_LIBRARY["resistance band seated row"];
+  }
+  if (rawNorm.includes("face pull") || rawNorm.includes("pull apart")) {
+    return BAND_LIBRARY["resistance band face pulls"];
+  }
+  if (rawNorm.includes("fly")) {
+    return BAND_LIBRARY["resistance band chest fly"];
+  }
+  if (rawNorm.includes("chest") || rawNorm.includes("bench")) {
+    return BAND_LIBRARY["resistance band chest press"];
+  }
+  if (rawNorm.includes("curl")) {
+    return BAND_LIBRARY["resistance band bicep curls"];
+  }
+  if (rawNorm.includes("lateral") || rawNorm.includes("raise")) {
+    return BAND_LIBRARY["resistance band lateral raises"];
+  }
+  if (rawNorm.includes("shoulder") || rawNorm.includes("overhead") || rawNorm.includes("tricep")) {
+    return BAND_LIBRARY["resistance band shoulder press"];
+  }
+  if (rawNorm.includes("deadlift") || rawNorm.includes("rdl") || rawNorm.includes("hinge")) {
+    return BAND_LIBRARY["resistance band romanian deadlift"];
+  }
+  if (rawNorm.includes("bridge") || rawNorm.includes("hip thrust")) {
+    return BAND_LIBRARY["resistance band glute bridge"];
+  }
+  if (rawNorm.includes("squat") || rawNorm.includes("lunge")) {
+    return BAND_LIBRARY["resistance band squats"];
+  }
+  return {
+    motionType: "chest-press",
+    anchor: "Door Anchor / Under Feet",
+    attachment: "Handles",
+    muscle: "Full Body",
+    cues: [
+      "Secure the resistance tube firmly before starting and take a stable stance.",
+      "Move smoothly through a full range of motion without letting the band jerk.",
+      "Control the lowering (eccentric) phase for 2–3 seconds on every rep.",
+    ],
+  };
+}
 
 function stripTrailingPrescription(rawText = "") {
   return String(rawText)
-    .replace(/\s*[-–:|]\s*\d+\s*[x×]\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?\s*$/i, "")
-    .replace(/\s+\d+\s*[x×]\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?\s*$/i, "")
+    .replace(
+      /\s*[-–:|]\s*\d+\s*[x×]\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?\s*$/i,
+      ""
+    )
+    .replace(
+      /\s+\d+\s*[x×]\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?\s*$/i,
+      ""
+    )
     .replace(/\s+(?:each|per)\s+(?:side|leg|arm)\s*$/i, "")
     .trim();
 }
@@ -212,7 +330,9 @@ export function parsePlanExercise(raw) {
   }
 
   const text = String(raw || "").trim();
-  const match = text.match(/^(.*?)\s*[-–:|]\s*(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?)\s*$/i);
+  const match = text.match(
+    /^(.*?)\s*[-–:|]\s*(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|min)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?)\s*$/i
+  );
 
   if (match) {
     const name = match[1].trim();
@@ -222,7 +342,9 @@ export function parsePlanExercise(raw) {
     return { name, targetSets: sets, targetReps: firstRepNum, repLabel };
   }
 
-  const altMatch = text.match(/^(.*?)\s+(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?)\s*$/i);
+  const altMatch = text.match(
+    /^(.*?)\s+(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:each|per)\s+(?:side|leg|arm))?)\s*$/i
+  );
   if (altMatch) {
     const name = altMatch[1].trim();
     const sets = Math.min(8, Math.max(1, parseInt(altMatch[2], 10) || 3));
@@ -240,16 +362,6 @@ export function parsePlanExercise(raw) {
   };
 }
 
-async function loadGifDb() {
-  if (!gifDbPromise) {
-    gifDbPromise = fetch(`${GIF_DB_BASE}/api/en/exercises.json`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => (Array.isArray(data) ? data : data?.exercises || []))
-      .catch(() => []);
-  }
-  return gifDbPromise;
-}
-
 async function loadFreeDb() {
   if (!freeDbPromise) {
     freeDbPromise = fetch(FREE_DB_JSON)
@@ -260,7 +372,7 @@ async function loadFreeDb() {
   return freeDbPromise;
 }
 
-function findBestMatch(list, queryName, { requireBand = false } = {}) {
+function findVerifiedFreeMatch(list, queryName, { isBandOrTube = false, preferDumbbell = false, preferBodyOnly = false } = {}) {
   if (!list || !list.length) return null;
 
   const rawNorm = normalizeExerciseName(queryName);
@@ -271,11 +383,16 @@ function findBestMatch(list, queryName, { requireBand = false } = {}) {
   let bestScore = 0;
 
   for (const item of list) {
-    const itemName = normalizeExerciseName(item.name || item.title || "");
+    const itemName = normalizeExerciseName(item.name || "");
     if (!itemName) continue;
 
-    if (requireBand && !itemName.includes("band")) {
-      continue;
+    const eq = String(item.equipment || "").toLowerCase();
+
+    // Strict equipment guard for resistance tubes/bands
+    if (isBandOrTube) {
+      if (eq !== "bands" || !VERIFIED_PURE_BAND_PHOTOS.has(itemName)) {
+        continue;
+      }
     }
 
     if (itemName === target || itemName === rawNorm) {
@@ -295,73 +412,65 @@ function findBestMatch(list, queryName, { requireBand = false } = {}) {
       }
     }
 
+    if (score > 0) {
+      if (preferDumbbell && eq === "dumbbell") score += 0.12;
+      if (preferBodyOnly && eq === "body only") score += 0.12;
+      if (preferBodyOnly && ["barbell", "cable", "machine", "smith machine"].includes(eq)) {
+        score -= 0.35;
+      }
+      if (preferDumbbell && ["barbell", "cable", "machine", "smith machine"].includes(eq)) {
+        score -= 0.35;
+      }
+    }
+
     if (score > bestScore) {
       bestScore = score;
       bestItem = item;
     }
   }
 
-  return bestScore >= 0.5 ? bestItem : null;
-}
-
-function resolveGifUrl(item) {
-  if (!item) return null;
-  const candidate = item.gifUrl || item.gif || item.imageUrl || item.url;
-  if (!candidate || typeof candidate !== "string") return null;
-  if (candidate.startsWith("http")) return candidate;
-  return `${GIF_DB_BASE}/${candidate.replace(/^\/+/, "")}`;
+  return bestScore >= 0.58 ? bestItem : null;
 }
 
 export async function findExerciseDemo(exerciseName) {
   const cleanQuery = stripTrailingPrescription(exerciseName) || exerciseName;
   const rawNorm = normalizeExerciseName(cleanQuery);
   const isBandOrTube = /\b(resistance\s+band|resistance\s+tube|band|tube)\b/.test(rawNorm);
+  const preferDumbbell = /\bdumbbell\b/.test(rawNorm);
+  const preferBodyOnly =
+    !isBandOrTube &&
+    !preferDumbbell &&
+    /\b(pushup|push up|plank|lunge|bodyweight|squat|dip|bridge|superman|pullup|pull up|chinup|chin up|inverted row)\b/.test(
+      rawNorm
+    );
 
   const youtubeUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(
-    `${cleanQuery} exercise proper form tutorial`
+    `${cleanQuery} proper form tutorial`
   )}`;
 
-  const [gifList, freeList] = await Promise.all([loadGifDb(), loadFreeDb()]);
+  const freeList = await loadFreeDb();
+  const freeMatch = findVerifiedFreeMatch(freeList, cleanQuery, {
+    isBandOrTube,
+    preferDumbbell,
+    preferBodyOnly,
+  });
 
-  const gifMatch = findBestMatch(gifList, cleanQuery, { requireBand: isBandOrTube });
-  const rawFreeMatch = findBestMatch(freeList, cleanQuery);
-
-  const isGymMachineMatch =
-    isBandOrTube &&
-    rawFreeMatch?.equipment &&
-    GYM_EQUIPMENT_BLOCKLIST.has(String(rawFreeMatch.equipment).toLowerCase());
-
-  const freeMatch = isGymMachineMatch ? null : rawFreeMatch;
-
-  const gifUrl = resolveGifUrl(gifMatch);
   const images =
     freeMatch?.images?.length > 0
       ? freeMatch.images.map((img) => `${FREE_DB_IMG_BASE}${img}`)
       : [];
 
-  const setupMeta = isBandOrTube
-    ? BAND_SETUP_META[rawNorm] || {
-        anchor: "Door Anchor / Under Feet",
-        attachment: "Handles",
-        muscle: null,
-      }
-    : null;
+  const bandEntry = isBandOrTube ? BAND_LIBRARY[rawNorm] || inferBandFallback(rawNorm) : null;
 
-  const matchedBaseName = freeMatch?.name || gifMatch?.name || cleanQuery;
-  const displayMatchedName = isBandOrTube
-    ? matchedBaseName.toLowerCase() === cleanQuery.toLowerCase()
-      ? cleanQuery
-      : `${cleanQuery} (ref: ${matchedBaseName})`
-    : matchedBaseName;
-
-  const instructions =
-    (isBandOrTube && BAND_FORM_CUES[rawNorm]) || freeMatch?.instructions || [];
+  const instructions = isBandOrTube
+    ? bandEntry.cues
+    : freeMatch?.instructions || [];
 
   const primaryMuscles =
     freeMatch?.primaryMuscles?.length > 0
       ? freeMatch.primaryMuscles
-      : setupMeta?.muscle
-      ? [setupMeta.muscle]
+      : bandEntry?.muscle
+      ? [bandEntry.muscle]
       : [];
 
   const equipment = isBandOrTube
@@ -369,13 +478,19 @@ export async function findExerciseDemo(exerciseName) {
     : freeMatch?.equipment || null;
 
   return {
-    matchedName: displayMatchedName,
-    gifUrl,
+    matchedName: isBandOrTube ? cleanQuery : freeMatch?.name || cleanQuery,
     images,
+    motionType: bandEntry?.motionType || null,
+    bandSetup: bandEntry
+      ? {
+          anchor: bandEntry.anchor,
+          attachment: bandEntry.attachment,
+          muscle: bandEntry.muscle,
+        }
+      : null,
     instructions,
     primaryMuscles,
     equipment,
-    bandSetup: setupMeta,
     youtubeUrl,
   };
 }
