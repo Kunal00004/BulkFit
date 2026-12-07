@@ -60,3 +60,13 @@ export const aiApi = {
   getMyPlan: () => api.get("/ai/my-plan"),
   deleteMyPlan: () => api.delete("/ai/my-plan"),
 };
+
+// ---------- Push Notifications & Water Reminders ----------
+export const notificationApi = {
+  getVapidPublicKey: () => api.get("/notifications/vapid-public-key"),
+  subscribe: (payload) => api.post("/notifications/subscribe", payload),
+  unsubscribe: (endpoint) => api.post("/notifications/unsubscribe", { endpoint }),
+  getWaterReminder: () => api.get("/notifications/water-reminder"),
+  updateWaterReminder: (payload) => api.patch("/notifications/water-reminder", payload),
+  sendTest: () => api.post("/notifications/test"),
+};

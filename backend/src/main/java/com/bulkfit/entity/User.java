@@ -50,6 +50,21 @@ public class User {
     @Column(name = "daily_water_goal_ml")
     private Integer dailyWaterGoalMl;
 
+    @Column(name = "water_reminder_enabled")
+    private Boolean waterReminderEnabled;
+
+    @Column(name = "water_reminder_interval_min")
+    private Integer waterReminderIntervalMinutes;
+
+    @Column(name = "water_reminder_start_hour")
+    private Integer waterReminderStartHour;
+
+    @Column(name = "water_reminder_end_hour")
+    private Integer waterReminderEndHour;
+
+    @Column(name = "last_water_reminder_sent_at")
+    private LocalDateTime lastWaterReminderSentAt;
+
     @Column(nullable = false, length = 20)
     private String role;
 
@@ -64,6 +79,18 @@ public class User {
         }
         if (this.dailyWaterGoalMl == null) {
             this.dailyWaterGoalMl = 3000;
+        }
+        if (this.waterReminderEnabled == null) {
+            this.waterReminderEnabled = false;
+        }
+        if (this.waterReminderIntervalMinutes == null) {
+            this.waterReminderIntervalMinutes = 120;
+        }
+        if (this.waterReminderStartHour == null) {
+            this.waterReminderStartHour = 9;
+        }
+        if (this.waterReminderEndHour == null) {
+            this.waterReminderEndHour = 22;
         }
     }
 }

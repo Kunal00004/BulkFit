@@ -10,11 +10,36 @@ import {
   Trash2,
   ChevronDown,
   Loader2,
+  Bell,
+  BellRing,
+  Clock,
+  Send,
+  Sparkles,
 } from "lucide-react";
-import { waterApi } from "../api/services";
+import { waterApi, notificationApi } from "../api/services";
+import {
+  isPushSupported,
+  isIosSafariNotStandalone,
+  subscribeDeviceToPush,
+} from "../utils/pushNotifications";
 
 const QUICK_AMOUNTS = [250, 300, 400, 500];
 const TARGET_PRESETS = [2500, 3000, 3500, 4000];
+const REMINDER_INTERVALS = [
+  { label: "1 hr", minutes: 60 },
+  { label: "1.5 hrs", minutes: 90 },
+  { label: "2 hrs", minutes: 120 },
+  { label: "3 hrs", minutes: 180 },
+];
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+function formatHourLabel(hour) {
+  const h = Number(hour) % 24;
+  if (h === 0) return "12:00 AM";
+  if (h < 12) return `${h}:00 AM`;
+  if (h === 12) return "12:00 PM";
+  return `${h - 12}:00 PM`;
+}
 
 function recomputeWaterSummary(prev, nextLogs, overrideGoalMl) {
   const goalMl = overrideGoalMl ?? prev?.goalMl ?? 3000;
@@ -35,6 +60,8 @@ function recomputeWaterSummary(prev, nextLogs, overrideGoalMl) {
 
 export default function WaterIntakeCard() {
   const cachedWater = getCache("water_summary");
+  const cachedReminder = getCache("water_reminder");
+
   const [summary, setSummary] = useState(
     cachedWater || {
       totalMl: 0,
@@ -54,6 +81,7 @@ export default function WaterIntakeCard() {
   const addingRef = useRef(false);
   const deletingIdsRef = useRef(new Set());
   const savingGoalRef = useRef(false);
+  const savingReminderRef = useRef(false);
 
   // Custom Add state
   const [showCustom, setShowCustom] = useState(false);
@@ -64,8 +92,27 @@ export default function WaterIntakeCard() {
   const [goalInput, setGoalInput] = useState(() => String(cachedWater?.goalMl || 3000));
   const [savingGoal, setSavingGoal] = useState(false);
 
+  // Smart Water Reminder state
+  const [showReminderPanel, setShowReminderPanel] = useState(false);
+  const [reminder, setReminder] = useState(
+    cachedReminder || {
+      enabled: false,
+      intervalMinutes: 120,
+      startHour: 9,
+      endHour: 22,
+      hasSubscription: false,
+      pushConfigured: true,
+    }
+  );
+  const [savingReminder, setSavingReminder] = useState(false);
+  const [sendingTest, setSendingTest] = useState(false);
+  const [reminderNotice, setReminderNotice] = useState("");
+
   // History toggle
   const [showLogs, setShowLogs] = useState(false);
+
+  const pushSupported = isPushSupported();
+  const iosNeedsInstall = isIosSafariNotStandalone();
 
   const loadWater = async () => {
     try {
@@ -82,8 +129,19 @@ export default function WaterIntakeCard() {
     }
   };
 
+  const loadReminder = async () => {
+    try {
+      const { data } = await notificationApi.getWaterReminder();
+      setReminder(data);
+      setCache("water_reminder", data);
+    } catch {
+      // Ignore quietly if reminders endpoint is not reachable yet
+    }
+  };
+
   useEffect(() => {
     loadWater();
+    loadReminder();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -110,7 +168,6 @@ export default function WaterIntakeCard() {
       loggedAt: new Date().toISOString(),
     };
 
-    // Optimistic 0ms update
     const optimistic = recomputeWaterSummary(previousSummary, [
       tempLog,
       ...(previousSummary.logs || []),
@@ -181,7 +238,6 @@ export default function WaterIntakeCard() {
     const nextLogs = (previousSummary.logs || []).filter((l) => l.id !== id);
     const optimistic = recomputeWaterSummary(previousSummary, nextLogs);
 
-    // Optimistic 0ms delete
     setSummary(optimistic);
     setCache("water_summary", optimistic);
 
@@ -203,6 +259,105 @@ export default function WaterIntakeCard() {
     }
   };
 
+  const handleToggleReminder = async () => {
+    if (savingReminderRef.current) return;
+
+    const nextEnabled = !reminder.enabled;
+    savingReminderRef.current = true;
+    setSavingReminder(true);
+    setError("");
+    setReminderNotice("");
+
+    try {
+      if (nextEnabled) {
+        await subscribeDeviceToPush();
+      }
+
+      const { data } = await notificationApi.updateWaterReminder({
+        enabled: nextEnabled,
+        intervalMinutes: reminder.intervalMinutes,
+        startHour: reminder.startHour,
+        endHour: reminder.endHour,
+      });
+
+      setReminder(data);
+      setCache("water_reminder", data);
+      setReminderNotice(
+        nextEnabled
+          ? "Reminders activated for this device!"
+          : "Hydration reminders paused."
+      );
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Couldn't update reminder settings."
+      );
+    } finally {
+      savingReminderRef.current = false;
+      setSavingReminder(false);
+    }
+  };
+
+  const handleSaveReminderSchedule = async (e) => {
+    e.preventDefault();
+    if (savingReminderRef.current) return;
+
+    savingReminderRef.current = true;
+    setSavingReminder(true);
+    setError("");
+    setReminderNotice("");
+
+    try {
+      if (reminder.enabled) {
+        await subscribeDeviceToPush();
+      }
+
+      const { data } = await notificationApi.updateWaterReminder({
+        enabled: reminder.enabled,
+        intervalMinutes: Number(reminder.intervalMinutes),
+        startHour: Number(reminder.startHour),
+        endHour: Number(reminder.endHour),
+      });
+
+      setReminder(data);
+      setCache("water_reminder", data);
+      setReminderNotice("Schedule saved!");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Failed to save reminder schedule."
+      );
+    } finally {
+      savingReminderRef.current = false;
+      setSavingReminder(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    if (sendingTest || savingReminderRef.current) return;
+    setSendingTest(true);
+    setError("");
+    setReminderNotice("");
+
+    try {
+      if (!reminder.hasSubscription) {
+        await subscribeDeviceToPush();
+      }
+      const { data } = await notificationApi.sendTest();
+      setReminderNotice(data?.message || "Test notification sent! Check your notifications.");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Couldn't send test notification."
+      );
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
   const formatTime = (isoString) => {
     if (!isoString) return "";
     const d = new Date(isoString);
@@ -220,6 +375,7 @@ export default function WaterIntakeCard() {
   const isGoalMet = summary.goalMet;
   const latestLog = summary.logs?.[0];
   const canUndoLatest = Boolean(latestLog && latestLog.id > 0 && !isAnyBusy);
+  const isReminderActive = Boolean(reminder.enabled && reminder.hasSubscription);
 
   return (
     <div
@@ -270,10 +426,41 @@ export default function WaterIntakeCard() {
               <RotateCcw size={15} />
             </button>
           )}
+
+          {/* Smart Reminder Bell Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowReminderPanel((v) => !v);
+              setShowGoalEditor(false);
+              setShowCustom(false);
+              setError("");
+              setReminderNotice("");
+            }}
+            title="Water reminder notifications"
+            className={`relative p-2 rounded-xl border transition-all ${
+              showReminderPanel
+                ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.25)]"
+                : isReminderActive
+                ? "bg-sky-500/15 border-sky-500/40 text-sky-300 hover:border-sky-400"
+                : "bg-slate-900/60 border-slate-700/70 text-slate-400 hover:text-slate-100 hover:border-slate-500"
+            }`}
+          >
+            {isReminderActive ? <BellRing size={15} /> : <Bell size={15} />}
+            {isReminderActive && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 border border-slate-950" />
+              </span>
+            )}
+          </button>
+
+          {/* Daily Goal Gear Button */}
           <button
             type="button"
             onClick={() => {
               setShowGoalEditor((v) => !v);
+              setShowReminderPanel(false);
               setShowCustom(false);
               setError("");
             }}
@@ -288,6 +475,198 @@ export default function WaterIntakeCard() {
           </button>
         </div>
       </div>
+
+      {/* Inline Smart Reminder Panel (Bell Button) */}
+      {showReminderPanel && (
+        <form
+          onSubmit={handleSaveReminderSchedule}
+          className="relative mb-4 p-4 rounded-2xl bg-gradient-to-br from-slate-950/90 via-slate-900/90 to-sky-950/50 border border-sky-500/35 shadow-xl space-y-3.5 animate-fade-in"
+        >
+          {/* Top Row: Title + Animated Toggle */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-400 flex items-center justify-center">
+                <BellRing size={14} />
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-100">Water Reminders</span>
+                  <span
+                    className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${
+                      isReminderActive
+                        ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                        : "bg-slate-800 border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {isReminderActive ? "Active" : "Off"}
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Works even when app is closed
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reminder.enabled}
+                disabled={savingReminder || !pushSupported || !reminder.pushConfigured}
+                onClick={handleToggleReminder}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-300 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${
+                  reminder.enabled
+                    ? "bg-gradient-to-r from-sky-400 to-emerald-400 shadow-[0_0_12px_rgba(56,189,248,0.4)]"
+                    : "bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-300 ${
+                    reminder.enabled ? "translate-x-6" : "translate-x-1"
+                  }`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowReminderPanel(false)}
+                className="p-1 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800/80 transition-colors"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          {iosNeedsInstall && (
+            <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] leading-relaxed">
+              On iPhone, add BulkFit to your <strong>Home Screen</strong> first to enable background push notifications.
+            </div>
+          )}
+
+          {!pushSupported && !iosNeedsInstall && (
+            <div className="px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 text-[11px]">
+              Your browser doesn't support background Web Push. Try Chrome or the installed BulkFit app.
+            </div>
+          )}
+
+          {reminderNotice && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium flex items-center gap-1.5 animate-fade-in">
+              <Sparkles size={13} className="flex-shrink-0" />
+              <span>{reminderNotice}</span>
+            </div>
+          )}
+
+          {/* Frequency Pill Selector */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+              <Clock size={11} className="text-sky-400" />
+              Remind Every
+            </label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {REMINDER_INTERVALS.map((opt) => {
+                const selected = Number(reminder.intervalMinutes) === opt.minutes;
+                return (
+                  <button
+                    key={opt.minutes}
+                    type="button"
+                    onClick={() =>
+                      setReminder((r) => ({ ...r, intervalMinutes: opt.minutes }))
+                    }
+                    className={`py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                      selected
+                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.18)]"
+                        : "bg-slate-900/80 border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active Window (Supports Overnight Hours like 10 AM - 1 AM) */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+              Active Hours (IST)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
+                  From
+                </span>
+                <select
+                  value={reminder.startHour}
+                  onChange={(e) =>
+                    setReminder((r) => ({ ...r, startHour: Number(e.target.value) }))
+                  }
+                  className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-0.5"
+                >
+                  {HOURS.map((h) => (
+                    <option key={h} value={h} className="bg-slate-900 text-slate-100">
+                      {formatHourLabel(h)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
+                  Until
+                </span>
+                <select
+                  value={reminder.endHour}
+                  onChange={(e) =>
+                    setReminder((r) => ({ ...r, endHour: Number(e.target.value) }))
+                  }
+                  className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-0.5"
+                >
+                  {HOURS.map((h) => (
+                    <option key={h} value={h} className="bg-slate-900 text-slate-100">
+                      {formatHourLabel(h)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Smart Auto-Skip Note */}
+          <p className="text-[10px] text-slate-400 leading-relaxed bg-slate-900/60 border border-slate-800/80 rounded-xl px-3 py-2">
+            Auto-skips alerts once you hit your daily goal or if you just logged water.
+          </p>
+
+          {/* Action Buttons: Save Schedule + Send Test */}
+          <div className="flex gap-2 pt-0.5">
+            <button
+              type="submit"
+              disabled={savingReminder || !pushSupported}
+              className="flex-1 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-500 hover:from-sky-400 hover:to-blue-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-45"
+            >
+              {savingReminder ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Check size={14} />
+              )}
+              Save Schedule
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSendTestPush}
+              disabled={sendingTest || savingReminder || !pushSupported}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-sky-500/15 border border-sky-500/35 hover:border-sky-400 text-sky-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-45"
+            >
+              {sendingTest ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Send size={13} />
+              )}
+              Test
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Inline Target Editor (Gear Button) */}
       {showGoalEditor && (
@@ -470,6 +849,7 @@ export default function WaterIntakeCard() {
               onClick={() => {
                 setShowCustom(true);
                 setShowGoalEditor(false);
+                setShowReminderPanel(false);
                 setError("");
               }}
               className="relative w-full mt-2 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 hover:border-sky-400/60 text-sky-300 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-[0.99] disabled:opacity-50"
