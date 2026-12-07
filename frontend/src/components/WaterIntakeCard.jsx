@@ -15,6 +15,8 @@ import {
   Clock,
   Send,
   Sparkles,
+  Dumbbell,
+  Flame,
 } from "lucide-react";
 import { waterApi, notificationApi } from "../api/services";
 import {
@@ -32,6 +34,26 @@ const REMINDER_INTERVALS = [
   { label: "3 hrs", minutes: 180 },
 ];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+const DEFAULT_REMINDER = {
+  enabled: false,
+  intervalMinutes: 120,
+  startHour: 9,
+  endHour: 22,
+  workoutReminderEnabled: false,
+  workoutReminderHour: 18,
+  calorieReminderEnabled: false,
+  calorieReminderHour: 20,
+  hasSubscription: false,
+  pushConfigured: true,
+  vapidPublicKey: "",
+};
+
+const REMINDER_TABS = [
+  { id: "water", label: "Water", icon: Droplets },
+  { id: "workout", label: "Workout", icon: Dumbbell },
+  { id: "calorie", label: "Surplus", icon: Flame },
+];
 
 function formatHourLabel(hour) {
   const h = Number(hour) % 24;
@@ -55,6 +77,19 @@ function recomputeWaterSummary(prev, nextLogs, overrideGoalMl) {
     percentage,
     goalMet: totalMl >= goalMl,
     logs: nextLogs,
+  };
+}
+
+function buildReminderPayload(state) {
+  return {
+    enabled: Boolean(state.enabled),
+    intervalMinutes: Number(state.intervalMinutes) || 120,
+    startHour: Number(state.startHour) ?? 9,
+    endHour: Number(state.endHour) ?? 22,
+    workoutReminderEnabled: Boolean(state.workoutReminderEnabled),
+    workoutReminderHour: Number(state.workoutReminderHour) ?? 18,
+    calorieReminderEnabled: Boolean(state.calorieReminderEnabled),
+    calorieReminderHour: Number(state.calorieReminderHour) ?? 20,
   };
 }
 
@@ -92,18 +127,14 @@ export default function WaterIntakeCard() {
   const [goalInput, setGoalInput] = useState(() => String(cachedWater?.goalMl || 3000));
   const [savingGoal, setSavingGoal] = useState(false);
 
-  // Smart Water Reminder state
+  // Smart 3-in-1 Reminder Hub state
   const [showReminderPanel, setShowReminderPanel] = useState(false);
-  const [reminder, setReminder] = useState(
-    cachedReminder || {
-      enabled: false,
-      intervalMinutes: 120,
-      startHour: 9,
-      endHour: 22,
-      hasSubscription: false,
-      pushConfigured: true,
-    }
-  );
+  const [reminderTab, setReminderTab] = useState("water");
+  const [reminder, setReminder] = useState(() => ({
+    ...DEFAULT_REMINDER,
+    ...(cachedReminder || {}),
+  }));
+  const [subscribingDevice, setSubscribingDevice] = useState(false);
   const [savingReminder, setSavingReminder] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
   const [reminderNotice, setReminderNotice] = useState("");
@@ -132,8 +163,9 @@ export default function WaterIntakeCard() {
   const loadReminder = async () => {
     try {
       const { data } = await notificationApi.getWaterReminder();
-      setReminder(data);
-      setCache("water_reminder", data);
+      const merged = { ...DEFAULT_REMINDER, ...data };
+      setReminder(merged);
+      setCache("water_reminder", merged);
     } catch {
       // Ignore quietly if reminders endpoint is not reachable yet
     }
@@ -259,35 +291,66 @@ export default function WaterIntakeCard() {
     }
   };
 
-  const handleToggleReminder = async () => {
+  const toggleFieldForTab = (tab) => {
+    if (tab === "workout") return "workoutReminderEnabled";
+    if (tab === "calorie") return "calorieReminderEnabled";
+    return "enabled";
+  };
+
+  const handleToggleTabReminder = async (tab) => {
     if (savingReminderRef.current) return;
 
-    const nextEnabled = !reminder.enabled;
+    const field = toggleFieldForTab(tab);
+    const nextVal = !reminder[field];
+    const previousReminder = reminder;
+
     savingReminderRef.current = true;
-    setSavingReminder(true);
     setError("");
     setReminderNotice("");
 
+    const needsPermissionOrSub =
+      nextVal && (!reminder.hasSubscription || Notification.permission !== "granted");
+
+    // Optimistic 0ms flip when device already has permission/subscription
+    const optimisticState = {
+      ...previousReminder,
+      [field]: nextVal,
+      hasSubscription: nextVal ? true : previousReminder.hasSubscription,
+    };
+
+    if (!needsPermissionOrSub) {
+      setReminder(optimisticState);
+      setCache("water_reminder", optimisticState);
+      const label = tab === "workout" ? "Workout" : tab === "calorie" ? "Surplus" : "Water";
+      setReminderNotice(nextVal ? `${label} reminders active!` : `${label} reminders paused.`);
+    } else {
+      setSubscribingDevice(true);
+    }
+
+    setSavingReminder(true);
     try {
-      if (nextEnabled) {
-        await subscribeDeviceToPush();
+      if (nextVal) {
+        await subscribeDeviceToPush({
+          vapidPublicKey: previousReminder.vapidPublicKey,
+          hasServerSubscription: previousReminder.hasSubscription,
+        });
       }
 
-      const { data } = await notificationApi.updateWaterReminder({
-        enabled: nextEnabled,
-        intervalMinutes: reminder.intervalMinutes,
-        startHour: reminder.startHour,
-        endHour: reminder.endHour,
-      });
-
-      setReminder(data);
-      setCache("water_reminder", data);
-      setReminderNotice(
-        nextEnabled
-          ? "Reminders activated for this device!"
-          : "Hydration reminders paused."
+      const { data } = await notificationApi.updateWaterReminder(
+        buildReminderPayload(optimisticState)
       );
+      const merged = { ...DEFAULT_REMINDER, ...data };
+      setReminder(merged);
+      setCache("water_reminder", merged);
+
+      if (needsPermissionOrSub) {
+        const label = tab === "workout" ? "Workout" : tab === "calorie" ? "Surplus" : "Water";
+        setReminderNotice(`${label} reminders activated for this device!`);
+      }
     } catch (err) {
+      setReminder(previousReminder);
+      setCache("water_reminder", previousReminder);
+      setReminderNotice("");
       setError(
         err.response?.data?.message ||
           err.message ||
@@ -295,6 +358,7 @@ export default function WaterIntakeCard() {
       );
     } finally {
       savingReminderRef.current = false;
+      setSubscribingDevice(false);
       setSavingReminder(false);
     }
   };
@@ -304,26 +368,37 @@ export default function WaterIntakeCard() {
     if (savingReminderRef.current) return;
 
     savingReminderRef.current = true;
-    setSavingReminder(true);
     setError("");
-    setReminderNotice("");
+
+    const previousReminder = reminder;
+    const anyEnabled =
+      previousReminder.enabled ||
+      previousReminder.workoutReminderEnabled ||
+      previousReminder.calorieReminderEnabled;
+
+    // Instant 0ms optimistic save
+    setCache("water_reminder", previousReminder);
+    setReminderNotice("Schedule saved!");
+    setSavingReminder(true);
 
     try {
-      if (reminder.enabled) {
-        await subscribeDeviceToPush();
+      if (anyEnabled && !previousReminder.hasSubscription) {
+        await subscribeDeviceToPush({
+          vapidPublicKey: previousReminder.vapidPublicKey,
+          hasServerSubscription: previousReminder.hasSubscription,
+        });
       }
 
-      const { data } = await notificationApi.updateWaterReminder({
-        enabled: reminder.enabled,
-        intervalMinutes: Number(reminder.intervalMinutes),
-        startHour: Number(reminder.startHour),
-        endHour: Number(reminder.endHour),
-      });
-
-      setReminder(data);
-      setCache("water_reminder", data);
-      setReminderNotice("Schedule saved!");
+      const { data } = await notificationApi.updateWaterReminder(
+        buildReminderPayload(previousReminder)
+      );
+      const merged = { ...DEFAULT_REMINDER, ...data };
+      setReminder(merged);
+      setCache("water_reminder", merged);
     } catch (err) {
+      setReminder(previousReminder);
+      setCache("water_reminder", previousReminder);
+      setReminderNotice("");
       setError(
         err.response?.data?.message ||
           err.message ||
@@ -342,11 +417,19 @@ export default function WaterIntakeCard() {
     setReminderNotice("");
 
     try {
-      if (!reminder.hasSubscription) {
-        await subscribeDeviceToPush();
+      if (!reminder.hasSubscription || Notification.permission !== "granted") {
+        const subRes = await subscribeDeviceToPush({
+          vapidPublicKey: reminder.vapidPublicKey,
+          hasServerSubscription: reminder.hasSubscription,
+        });
+        if (subRes && !subRes.alreadySynced) {
+          const merged = { ...DEFAULT_REMINDER, ...subRes };
+          setReminder(merged);
+          setCache("water_reminder", merged);
+        }
       }
-      const { data } = await notificationApi.sendTest();
-      setReminderNotice(data?.message || "Test notification sent! Check your notifications.");
+      const { data } = await notificationApi.sendTest(reminderTab);
+      setReminderNotice(data?.message || "Test notification sent! Check your device.");
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -375,7 +458,14 @@ export default function WaterIntakeCard() {
   const isGoalMet = summary.goalMet;
   const latestLog = summary.logs?.[0];
   const canUndoLatest = Boolean(latestLog && latestLog.id > 0 && !isAnyBusy);
-  const isReminderActive = Boolean(reminder.enabled && reminder.hasSubscription);
+
+  const activeAlertsCount =
+    (reminder.enabled ? 1 : 0) +
+    (reminder.workoutReminderEnabled ? 1 : 0) +
+    (reminder.calorieReminderEnabled ? 1 : 0);
+  const hasAnyActiveAlert = Boolean(activeAlertsCount > 0 && reminder.hasSubscription);
+
+  const currentTabEnabled = Boolean(reminder[toggleFieldForTab(reminderTab)]);
 
   return (
     <div
@@ -427,7 +517,7 @@ export default function WaterIntakeCard() {
             </button>
           )}
 
-          {/* Smart Reminder Bell Button */}
+          {/* Smart 3-in-1 Alerts Bell Button */}
           <button
             type="button"
             onClick={() => {
@@ -437,17 +527,17 @@ export default function WaterIntakeCard() {
               setError("");
               setReminderNotice("");
             }}
-            title="Water reminder notifications"
+            title="Smart reminders (Water, Workout & Surplus)"
             className={`relative p-2 rounded-xl border transition-all ${
               showReminderPanel
                 ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.25)]"
-                : isReminderActive
+                : hasAnyActiveAlert
                 ? "bg-sky-500/15 border-sky-500/40 text-sky-300 hover:border-sky-400"
                 : "bg-slate-900/60 border-slate-700/70 text-slate-400 hover:text-slate-100 hover:border-slate-500"
             }`}
           >
-            {isReminderActive ? <BellRing size={15} /> : <Bell size={15} />}
-            {isReminderActive && (
+            {hasAnyActiveAlert ? <BellRing size={15} /> : <Bell size={15} />}
+            {hasAnyActiveAlert && (
               <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 border border-slate-950" />
@@ -476,13 +566,13 @@ export default function WaterIntakeCard() {
         </div>
       </div>
 
-      {/* Inline Smart Reminder Panel (Bell Button) */}
+      {/* ==================== SMART 3-IN-1 REMINDER HUB ==================== */}
       {showReminderPanel && (
         <form
           onSubmit={handleSaveReminderSchedule}
-          className="relative mb-4 p-4 rounded-2xl bg-gradient-to-br from-slate-950/90 via-slate-900/90 to-sky-950/50 border border-sky-500/35 shadow-xl space-y-3.5 animate-fade-in"
+          className="relative mb-4 p-4 rounded-2xl bg-gradient-to-br from-slate-950/95 via-slate-900/90 to-sky-950/45 border border-sky-500/35 shadow-xl space-y-3.5 animate-fade-in"
         >
-          {/* Top Row: Title + Animated Toggle */}
+          {/* Panel Header */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-400 flex items-center justify-center">
@@ -490,117 +580,244 @@ export default function WaterIntakeCard() {
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-100">Water Reminders</span>
+                  <span className="text-xs font-bold text-slate-100">Smart Alerts</span>
                   <span
                     className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${
-                      isReminderActive
+                      hasAnyActiveAlert
                         ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
                         : "bg-slate-800 border-slate-700 text-slate-400"
                     }`}
                   >
-                    {isReminderActive ? "Active" : "Off"}
+                    {hasAnyActiveAlert ? `${activeAlertsCount} Active` : "Off"}
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-0.5">
-                  Works even when app is closed
+                  Background push alerts (even when closed)
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={reminder.enabled}
-                disabled={savingReminder || !pushSupported || !reminder.pushConfigured}
-                onClick={handleToggleReminder}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-300 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${
-                  reminder.enabled
-                    ? "bg-gradient-to-r from-sky-400 to-emerald-400 shadow-[0_0_12px_rgba(56,189,248,0.4)]"
-                    : "bg-slate-700"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-300 ${
-                    reminder.enabled ? "translate-x-6" : "translate-x-1"
-                  }`}
-                />
-              </button>
+            <button
+              type="button"
+              onClick={() => setShowReminderPanel(false)}
+              className="p-1 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800/80 transition-colors"
+            >
+              <X size={14} />
+            </button>
+          </div>
 
-              <button
-                type="button"
-                onClick={() => setShowReminderPanel(false)}
-                className="p-1 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800/80 transition-colors"
-              >
-                <X size={14} />
-              </button>
-            </div>
+          {/* 3-Tab Switcher: Water | Workout | Surplus */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950/80 border border-slate-800/90">
+            {REMINDER_TABS.map(({ id, label, icon: Icon }) => {
+              const isSelected = reminderTab === id;
+              const tabActive = Boolean(reminder[toggleFieldForTab(id)]);
+              const activeClass =
+                id === "workout"
+                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                  : id === "calorie"
+                  ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
+                  : "bg-sky-500/20 border-sky-400/50 text-sky-300";
+
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setReminderTab(id);
+                    setReminderNotice("");
+                    setError("");
+                  }}
+                  className={`relative py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 border transition-all ${
+                    isSelected
+                      ? activeClass
+                      : "border-transparent text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Icon size={12} />
+                  <span>{label}</span>
+                  {tabActive && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        id === "workout"
+                          ? "bg-emerald-400"
+                          : id === "calorie"
+                          ? "bg-amber-400"
+                          : "bg-sky-400"
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {iosNeedsInstall && (
             <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] leading-relaxed">
-              On iPhone, add BulkFit to your <strong>Home Screen</strong> first to enable background push notifications.
+              On iPhone, add BulkFit to your <strong>Home Screen</strong> first to enable background push alerts.
             </div>
           )}
 
           {!pushSupported && !iosNeedsInstall && (
             <div className="px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 text-[11px]">
-              Your browser doesn't support background Web Push. Try Chrome or the installed BulkFit app.
+              Your browser doesn't support background Web Push. Use Chrome or the installed BulkFit app.
             </div>
           )}
 
-          {reminderNotice && (
+          {subscribingDevice && (
+            <div className="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[11px] flex items-center gap-2 animate-fade-in">
+              <Loader2 size={13} className="animate-spin flex-shrink-0" />
+              <span>Registering this device for push alerts (one-time setup)...</span>
+            </div>
+          )}
+
+          {reminderNotice && !subscribingDevice && (
             <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium flex items-center gap-1.5 animate-fade-in">
               <Sparkles size={13} className="flex-shrink-0" />
               <span>{reminderNotice}</span>
             </div>
           )}
 
-          {/* Frequency Pill Selector */}
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-              <Clock size={11} className="text-sky-400" />
-              Remind Every
-            </label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {REMINDER_INTERVALS.map((opt) => {
-                const selected = Number(reminder.intervalMinutes) === opt.minutes;
-                return (
-                  <button
-                    key={opt.minutes}
-                    type="button"
-                    onClick={() =>
-                      setReminder((r) => ({ ...r, intervalMinutes: opt.minutes }))
-                    }
-                    className={`py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
-                      selected
-                        ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.18)]"
-                        : "bg-slate-900/80 border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {/* Active Tab Toggle Row */}
+          <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-900/75 border border-slate-800">
+            <div>
+              <p className="text-xs font-bold text-slate-100">
+                {reminderTab === "water"
+                  ? "Hydration Reminders"
+                  : reminderTab === "workout"
+                  ? "Daily Workout Reminder"
+                  : "Calorie Surplus Reminder"}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                {reminderTab === "water"
+                  ? "Smart interval nudges during active hours"
+                  : reminderTab === "workout"
+                  ? "Uses your AI Coach split & skips rest days"
+                  : "Evening check for remaining kcal & protein"}
+              </p>
             </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={currentTabEnabled}
+              disabled={subscribingDevice || !pushSupported || !reminder.pushConfigured}
+              onClick={() => handleToggleTabReminder(reminderTab)}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${
+                currentTabEnabled
+                  ? reminderTab === "workout"
+                    ? "bg-gradient-to-r from-emerald-400 to-teal-400 shadow-[0_0_12px_rgba(16,185,129,0.4)]"
+                    : reminderTab === "calorie"
+                    ? "bg-gradient-to-r from-amber-400 to-orange-500 shadow-[0_0_12px_rgba(245,158,11,0.4)]"
+                    : "bg-gradient-to-r from-sky-400 to-emerald-400 shadow-[0_0_12px_rgba(56,189,248,0.4)]"
+                  : "bg-slate-700"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ${
+                  currentTabEnabled ? "translate-x-6" : "translate-x-1"
+                }`}
+              />
+            </button>
           </div>
 
-          {/* Active Window (Supports Overnight Hours like 10 AM - 1 AM) */}
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
-              Active Hours (IST)
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-1.5">
-                <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
-                  From
-                </span>
+          {/* TAB 1: WATER SETTINGS */}
+          {reminderTab === "water" && (
+            <div className="space-y-3 animate-fade-in">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                  <Clock size={11} className="text-sky-400" />
+                  Remind Every
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {REMINDER_INTERVALS.map((opt) => {
+                    const selected = Number(reminder.intervalMinutes) === opt.minutes;
+                    return (
+                      <button
+                        key={opt.minutes}
+                        type="button"
+                        onClick={() =>
+                          setReminder((r) => ({ ...r, intervalMinutes: opt.minutes }))
+                        }
+                        className={`py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                          selected
+                            ? "bg-sky-500/20 border-sky-400 text-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.18)]"
+                            : "bg-slate-900/80 border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  Active Hours (IST)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                    <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
+                      From
+                    </span>
+                    <select
+                      value={reminder.startHour}
+                      onChange={(e) =>
+                        setReminder((r) => ({ ...r, startHour: Number(e.target.value) }))
+                      }
+                      className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-0.5"
+                    >
+                      {HOURS.map((h) => (
+                        <option key={h} value={h} className="bg-slate-900 text-slate-100">
+                          {formatHourLabel(h)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                    <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
+                      Until
+                    </span>
+                    <select
+                      value={reminder.endHour}
+                      onChange={(e) =>
+                        setReminder((r) => ({ ...r, endHour: Number(e.target.value) }))
+                      }
+                      className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-0.5"
+                    >
+                      {HOURS.map((h) => (
+                        <option key={h} value={h} className="bg-slate-900 text-slate-100">
+                          {formatHourLabel(h)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[10px] text-slate-400 leading-relaxed bg-slate-900/60 border border-slate-800/80 rounded-xl px-3 py-2">
+                Auto-skips once you hit your water goal or if you just logged a glass.
+              </p>
+            </div>
+          )}
+
+          {/* TAB 2: WORKOUT REMINDER SETTINGS */}
+          {reminderTab === "workout" && (
+            <div className="space-y-3 animate-fade-in">
+              <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-3 py-2">
+                <label className="text-[9px] uppercase tracking-wider text-emerald-400 font-semibold block">
+                  Daily Workout Alert Time (IST)
+                </label>
                 <select
-                  value={reminder.startHour}
+                  value={reminder.workoutReminderHour}
                   onChange={(e) =>
-                    setReminder((r) => ({ ...r, startHour: Number(e.target.value) }))
+                    setReminder((r) => ({
+                      ...r,
+                      workoutReminderHour: Number(e.target.value),
+                    }))
                   }
-                  className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-0.5"
+                  className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-1"
                 >
                   {HOURS.map((h) => (
                     <option key={h} value={h} className="bg-slate-900 text-slate-100">
@@ -610,16 +827,28 @@ export default function WaterIntakeCard() {
                 </select>
               </div>
 
-              <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-1.5">
-                <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
-                  Until
-                </span>
+              <p className="text-[10px] text-slate-400 leading-relaxed bg-slate-900/60 border border-emerald-500/20 rounded-xl px-3 py-2">
+                Shows today's exact AI Coach muscle split. Auto-skips on Rest Days or if you already trained today.
+              </p>
+            </div>
+          )}
+
+          {/* TAB 3: CALORIE / MEAL SURPLUS REMINDER SETTINGS */}
+          {reminderTab === "calorie" && (
+            <div className="space-y-3 animate-fade-in">
+              <div className="bg-slate-900/85 border border-slate-800 rounded-xl px-3 py-2">
+                <label className="text-[9px] uppercase tracking-wider text-amber-400 font-semibold block">
+                  Daily Surplus Check Time (IST)
+                </label>
                 <select
-                  value={reminder.endHour}
+                  value={reminder.calorieReminderHour}
                   onChange={(e) =>
-                    setReminder((r) => ({ ...r, endHour: Number(e.target.value) }))
+                    setReminder((r) => ({
+                      ...r,
+                      calorieReminderHour: Number(e.target.value),
+                    }))
                   }
-                  className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-0.5"
+                  className="w-full bg-transparent text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer mt-1"
                 >
                   {HOURS.map((h) => (
                     <option key={h} value={h} className="bg-slate-900 text-slate-100">
@@ -628,22 +857,21 @@ export default function WaterIntakeCard() {
                   ))}
                 </select>
               </div>
+
+              <p className="text-[10px] text-slate-400 leading-relaxed bg-slate-900/60 border border-amber-500/20 rounded-xl px-3 py-2">
+                Checks your exact remaining calories & protein so you never sleep in a deficit. Auto-skips if surplus is already hit.
+              </p>
             </div>
-          </div>
+          )}
 
-          {/* Smart Auto-Skip Note */}
-          <p className="text-[10px] text-slate-400 leading-relaxed bg-slate-900/60 border border-slate-800/80 rounded-xl px-3 py-2">
-            Auto-skips alerts once you hit your daily goal or if you just logged water.
-          </p>
-
-          {/* Action Buttons: Save Schedule + Send Test */}
+          {/* Action Buttons: Save Schedule + Send Tab Test */}
           <div className="flex gap-2 pt-0.5">
             <button
               type="submit"
-              disabled={savingReminder || !pushSupported}
+              disabled={subscribingDevice || !pushSupported}
               className="flex-1 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-500 hover:from-sky-400 hover:to-blue-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-45"
             >
-              {savingReminder ? (
+              {savingReminder && subscribingDevice ? (
                 <Loader2 size={13} className="animate-spin" />
               ) : (
                 <Check size={14} />
@@ -654,7 +882,7 @@ export default function WaterIntakeCard() {
             <button
               type="button"
               onClick={handleSendTestPush}
-              disabled={sendingTest || savingReminder || !pushSupported}
+              disabled={sendingTest || subscribingDevice || !pushSupported}
               className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-sky-500/15 border border-sky-500/35 hover:border-sky-400 text-sky-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-45"
             >
               {sendingTest ? (

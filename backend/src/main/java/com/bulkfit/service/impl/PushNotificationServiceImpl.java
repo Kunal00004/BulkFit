@@ -89,17 +89,28 @@ public class PushNotificationServiceImpl implements PushNotificationService {
     @Transactional
     public WaterReminderSettingsResponse subscribe(PushSubscriptionRequest request) {
         User user = userService.getCurrentUserEntity();
+        String endpoint = request.getEndpoint().trim();
+        String p256dh = request.getP256dh().trim();
+        String auth = request.getAuth().trim();
 
-        PushSubscription subscription = subscriptionRepository.findByEndpoint(request.getEndpoint())
+        PushSubscription subscription = subscriptionRepository.findByEndpoint(endpoint)
                 .orElseGet(PushSubscription::new);
 
-        subscription.setUser(user);
-        subscription.setEndpoint(request.getEndpoint().trim());
-        subscription.setP256dh(request.getP256dh().trim());
-        subscription.setAuth(request.getAuth().trim());
+        boolean unchanged = subscription.getId() != null
+                && subscription.getUser() != null
+                && subscription.getUser().getId().equals(user.getId())
+                && p256dh.equals(subscription.getP256dh())
+                && auth.equals(subscription.getAuth());
 
-        subscriptionRepository.save(subscription);
-        return buildSettingsResponse(user);
+        if (!unchanged) {
+            subscription.setUser(user);
+            subscription.setEndpoint(endpoint);
+            subscription.setP256dh(p256dh);
+            subscription.setAuth(auth);
+            subscriptionRepository.save(subscription);
+        }
+
+        return buildSettingsResponse(user, true);
     }
 
     @Override
@@ -109,14 +120,14 @@ public class PushNotificationServiceImpl implements PushNotificationService {
         if (endpoint != null && !endpoint.isBlank()) {
             subscriptionRepository.deleteByEndpointAndUserId(endpoint.trim(), user.getId());
         }
-        return buildSettingsResponse(user);
+        return buildSettingsResponse(user, subscriptionRepository.existsByUserId(user.getId()));
     }
 
     @Override
     @Transactional(readOnly = true)
     public WaterReminderSettingsResponse getReminderSettings() {
         User user = userService.getCurrentUserEntity();
-        return buildSettingsResponse(user);
+        return buildSettingsResponse(user, subscriptionRepository.existsByUserId(user.getId()));
     }
 
     @Override
@@ -127,25 +138,64 @@ public class PushNotificationServiceImpl implements PushNotificationService {
         user.setWaterReminderIntervalMinutes(request.getIntervalMinutes());
         user.setWaterReminderStartHour(request.getStartHour());
         user.setWaterReminderEndHour(request.getEndHour());
+
+        if (request.getWorkoutReminderEnabled() != null) {
+            user.setWorkoutReminderEnabled(request.getWorkoutReminderEnabled());
+        }
+        if (request.getWorkoutReminderHour() != null) {
+            user.setWorkoutReminderHour(request.getWorkoutReminderHour());
+        }
+        if (request.getCalorieReminderEnabled() != null) {
+            user.setCalorieReminderEnabled(request.getCalorieReminderEnabled());
+        }
+        if (request.getCalorieReminderHour() != null) {
+            user.setCalorieReminderHour(request.getCalorieReminderHour());
+        }
+
         userRepository.save(user);
-        return buildSettingsResponse(user);
+        return buildSettingsResponse(user, subscriptionRepository.existsByUserId(user.getId()));
     }
 
     @Override
     @Transactional
-    public void sendTestNotification() {
+    public void sendTestNotification(String type) {
         if (!isPushConfigured()) {
             throw new BadRequestException("Push notifications are not configured on the server.");
         }
 
         User user = userService.getCurrentUserEntity();
-        boolean sent = sendPushToUser(
-                user,
-                "BulkFit Hydration Check 💧",
-                "Push reminders are live! Time for a quick glass of water.",
-                "/diet"
-        );
+        String firstName = user.getFullName() != null && !user.getFullName().isBlank()
+                ? user.getFullName().trim().split("\\s+")[0]
+                : "Champ";
 
+        String normalized = type != null ? type.trim().toLowerCase() : "water";
+        String title;
+        String body;
+        String url;
+        String tag;
+
+        switch (normalized) {
+            case "workout" -> {
+                title = "Time to Lift, " + firstName + "! 💪";
+                body = "Your session is waiting — log your sets, push progressive overload, and build lean mass.";
+                url = "/workout";
+                tag = "bulkfit-workout-reminder";
+            }
+            case "calorie", "meal" -> {
+                title = "Protect Your Bulk Surplus 🔥";
+                body = "Don't sleep in a deficit, " + firstName + "! Log your meals & top up your daily calories and protein.";
+                url = "/diet";
+                tag = "bulkfit-calorie-reminder";
+            }
+            default -> {
+                title = "Fuel the Pump, " + firstName + "! 💧";
+                body = "Muscles are 75% water — grab a chilled glass now and keep your recovery & strength peaked.";
+                url = "/diet";
+                tag = "bulkfit-water-reminder";
+            }
+        }
+
+        boolean sent = sendPushToUser(user, title, body, url, tag);
         if (!sent) {
             throw new BadRequestException("No active device subscription found. Turn on reminders first.");
         }
@@ -153,7 +203,7 @@ public class PushNotificationServiceImpl implements PushNotificationService {
 
     @Override
     @Transactional
-    public boolean sendPushToUser(User user, String title, String body, String url) {
+    public boolean sendPushToUser(User user, String title, String body, String url, String tag) {
         if (!isPushConfigured()) return false;
 
         List<PushSubscription> subscriptions = subscriptionRepository.findByUserId(user.getId());
@@ -165,7 +215,7 @@ public class PushNotificationServiceImpl implements PushNotificationService {
                     "title", title,
                     "body", body,
                     "url", url != null ? url : "/diet",
-                    "tag", "bulkfit-water-reminder"
+                    "tag", tag != null ? tag : "bulkfit-reminder"
             ));
             payload = json.getBytes(StandardCharsets.UTF_8);
         } catch (Exception e) {
@@ -200,14 +250,19 @@ public class PushNotificationServiceImpl implements PushNotificationService {
         return anySent;
     }
 
-    private WaterReminderSettingsResponse buildSettingsResponse(User user) {
+    private WaterReminderSettingsResponse buildSettingsResponse(User user, boolean hasSubscription) {
         return WaterReminderSettingsResponse.builder()
                 .enabled(Boolean.TRUE.equals(user.getWaterReminderEnabled()))
                 .intervalMinutes(user.getWaterReminderIntervalMinutes() != null ? user.getWaterReminderIntervalMinutes() : 120)
                 .startHour(user.getWaterReminderStartHour() != null ? user.getWaterReminderStartHour() : 9)
                 .endHour(user.getWaterReminderEndHour() != null ? user.getWaterReminderEndHour() : 22)
-                .hasSubscription(subscriptionRepository.existsByUserId(user.getId()))
+                .workoutReminderEnabled(Boolean.TRUE.equals(user.getWorkoutReminderEnabled()))
+                .workoutReminderHour(user.getWorkoutReminderHour() != null ? user.getWorkoutReminderHour() : 18)
+                .calorieReminderEnabled(Boolean.TRUE.equals(user.getCalorieReminderEnabled()))
+                .calorieReminderHour(user.getCalorieReminderHour() != null ? user.getCalorieReminderHour() : 20)
+                .hasSubscription(hasSubscription)
                 .pushConfigured(isPushConfigured())
+                .vapidPublicKey(isPushConfigured() ? vapidPublicKey.trim() : "")
                 .build();
     }
 }

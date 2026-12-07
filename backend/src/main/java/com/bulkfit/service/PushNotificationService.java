@@ -12,6 +12,6 @@ public interface PushNotificationService {
     WaterReminderSettingsResponse unsubscribe(String endpoint);
     WaterReminderSettingsResponse getReminderSettings();
     WaterReminderSettingsResponse updateReminderSettings(WaterReminderSettingsRequest request);
-    void sendTestNotification();
-    boolean sendPushToUser(User user, String title, String body, String url);
+    void sendTestNotification(String type);
+    boolean sendPushToUser(User user, String title, String body, String url, String tag);
 }

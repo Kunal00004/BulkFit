@@ -1,5 +1,7 @@
 import { notificationApi } from "../api/services";
 
+const SYNCED_KEY = "bulkfit_push_synced";
+
 export function isPushSupported() {
   return (
     typeof window !== "undefined" &&
@@ -18,6 +20,15 @@ export function isIosSafariNotStandalone() {
   return isIos && !isStandalone;
 }
 
+function getCurrentUserId() {
+  try {
+    const raw = localStorage.getItem("bulkfit_user");
+    return raw ? String(JSON.parse(raw)?.id || "") : "";
+  } catch {
+    return "";
+  }
+}
+
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -29,7 +40,11 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
-export async function subscribeDeviceToPush() {
+export async function subscribeDeviceToPush({
+  vapidPublicKey = "",
+  hasServerSubscription = false,
+  forceSync = false,
+} = {}) {
   if (!isPushSupported()) {
     throw new Error("Push notifications are not supported on this browser.");
   }
@@ -49,14 +64,18 @@ export async function subscribeDeviceToPush() {
   let subscription = await registration.pushManager.getSubscription();
 
   if (!subscription) {
-    const { data } = await notificationApi.getVapidPublicKey();
-    if (!data?.publicKey) {
+    let publicKey = vapidPublicKey?.trim();
+    if (!publicKey) {
+      const { data } = await notificationApi.getVapidPublicKey();
+      publicKey = data?.publicKey?.trim();
+    }
+    if (!publicKey) {
       throw new Error("Push server key is not available yet.");
     }
 
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
     });
   }
 
@@ -69,11 +88,17 @@ export async function subscribeDeviceToPush() {
     throw new Error("Could not read browser push keys. Please try again.");
   }
 
+  const syncToken = `${getCurrentUserId()}:${endpoint}`;
+  if (!forceSync && hasServerSubscription && localStorage.getItem(SYNCED_KEY) === syncToken) {
+    return { alreadySynced: true };
+  }
+
   const { data: settings } = await notificationApi.subscribe({
     endpoint,
     p256dh,
     auth,
   });
 
+  localStorage.setItem(SYNCED_KEY, syncToken);
   return settings;
 }

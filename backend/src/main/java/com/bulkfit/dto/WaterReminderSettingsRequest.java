@@ -25,4 +25,16 @@ public class WaterReminderSettingsRequest {
     @Min(value = 0, message = "End hour must be 0-23")
     @Max(value = 23, message = "End hour must be 0-23")
     private Integer endHour;
+
+    private Boolean workoutReminderEnabled;
+
+    @Min(value = 0, message = "Workout hour must be 0-23")
+    @Max(value = 23, message = "Workout hour must be 0-23")
+    private Integer workoutReminderHour;
+
+    private Boolean calorieReminderEnabled;
+
+    @Min(value = 0, message = "Calorie reminder hour must be 0-23")
+    @Max(value = 23, message = "Calorie reminder hour must be 0-23")
+    private Integer calorieReminderHour;
 }

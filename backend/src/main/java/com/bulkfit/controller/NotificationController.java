@@ -48,8 +48,9 @@ public class NotificationController {
     }
 
     @PostMapping("/test")
-    public ResponseEntity<?> sendTestNotification() {
-        pushNotificationService.sendTestNotification();
+    public ResponseEntity<?> sendTestNotification(
+            @RequestParam(defaultValue = "water") String type) {
+        pushNotificationService.sendTestNotification(type);
         return ResponseEntity.ok(Map.of("message", "Test notification sent! Check your device."));
     }
 }

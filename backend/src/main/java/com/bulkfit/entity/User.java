@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -50,6 +51,7 @@ public class User {
     @Column(name = "daily_water_goal_ml")
     private Integer dailyWaterGoalMl;
 
+    // Water Reminder Settings
     @Column(name = "water_reminder_enabled")
     private Boolean waterReminderEnabled;
 
@@ -65,6 +67,26 @@ public class User {
     @Column(name = "last_water_reminder_sent_at")
     private LocalDateTime lastWaterReminderSentAt;
 
+    // Workout Reminder Settings
+    @Column(name = "workout_reminder_enabled")
+    private Boolean workoutReminderEnabled;
+
+    @Column(name = "workout_reminder_hour")
+    private Integer workoutReminderHour;
+
+    @Column(name = "last_workout_reminder_date")
+    private LocalDate lastWorkoutReminderDate;
+
+    // Calorie / Meal Surplus Reminder Settings
+    @Column(name = "calorie_reminder_enabled")
+    private Boolean calorieReminderEnabled;
+
+    @Column(name = "calorie_reminder_hour")
+    private Integer calorieReminderHour;
+
+    @Column(name = "last_calorie_reminder_date")
+    private LocalDate lastCalorieReminderDate;
+
     @Column(nullable = false, length = 20)
     private String role;
 
@@ -74,23 +96,15 @@ public class User {
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
-        if (this.role == null) {
-            this.role = "ROLE_USER";
-        }
-        if (this.dailyWaterGoalMl == null) {
-            this.dailyWaterGoalMl = 3000;
-        }
-        if (this.waterReminderEnabled == null) {
-            this.waterReminderEnabled = false;
-        }
-        if (this.waterReminderIntervalMinutes == null) {
-            this.waterReminderIntervalMinutes = 120;
-        }
-        if (this.waterReminderStartHour == null) {
-            this.waterReminderStartHour = 9;
-        }
-        if (this.waterReminderEndHour == null) {
-            this.waterReminderEndHour = 22;
-        }
+        if (this.role == null) this.role = "ROLE_USER";
+        if (this.dailyWaterGoalMl == null) this.dailyWaterGoalMl = 3000;
+        if (this.waterReminderEnabled == null) this.waterReminderEnabled = false;
+        if (this.waterReminderIntervalMinutes == null) this.waterReminderIntervalMinutes = 120;
+        if (this.waterReminderStartHour == null) this.waterReminderStartHour = 9;
+        if (this.waterReminderEndHour == null) this.waterReminderEndHour = 22;
+        if (this.workoutReminderEnabled == null) this.workoutReminderEnabled = false;
+        if (this.workoutReminderHour == null) this.workoutReminderHour = 18;
+        if (this.calorieReminderEnabled == null) this.calorieReminderEnabled = false;
+        if (this.calorieReminderHour == null) this.calorieReminderHour = 20;
     }
 }
